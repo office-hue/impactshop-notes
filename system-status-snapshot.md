@@ -1,6 +1,6 @@
 ## 2026-12-02 — NGO Admin, helyi képviseleti csomag
 
-A WP-képviselet első, kikapcsolt forrásváltozata elkészült az igazolt meglévő NGO-khoz. A helyi belépési és operátori próba sikeres. A MySQL/MariaDB teszt külön futtatandó az izolált fixture-ben. A staging, éles kiadás és aktiválás nyitott. [Képviseleti szerződés és visszaállítás](docs/sharity-ngo-admin-representation.md).
+A WP-képviselet első, kikapcsolt forrásváltozata elkészült az igazolt meglévő NGO-khoz. A helyi belépési és operátori próba, valamint az izolált MySQL 8.4.11 séma- és állapotpróba sikeres. A staging, éles kiadás és aktiválás nyitott. [Képviseleti szerződés és visszaállítás](docs/sharity-ngo-admin-representation.md).
 
 ## 2026-11-26 — Az adományozási modul adatbázis-terhelése
 
