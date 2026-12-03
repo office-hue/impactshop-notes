@@ -1,0 +1,17 @@
+<?php
+/**
+ * Plugin Name: Sharity NGO Admin
+ * Description: Verified organisational representation for the Sharity civil portal.
+ */
+
+if (!defined('ABSPATH')) {
+    return;
+}
+
+$sharity_ngo_admin_dir = __DIR__ . '/sharity-ngo-admin/';
+if (is_readable($sharity_ngo_admin_dir . 'representation-store.php')
+    && is_readable($sharity_ngo_admin_dir . 'representation.php')) {
+    require_once $sharity_ngo_admin_dir . 'representation-store.php';
+    require_once $sharity_ngo_admin_dir . 'representation.php';
+}
+unset($sharity_ngo_admin_dir);

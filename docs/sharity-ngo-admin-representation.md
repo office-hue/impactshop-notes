@@ -1,0 +1,20 @@
+# NGO Admin – WordPress-képviselet
+
+Az első csomag már létező, aktív NGO katalógusbejegyzéshez köt egy igazolt Sharity-fiókot. A böngésző kérheti a képviseletet és visszaolvashatja a saját kérelmét. Jóváhagyásról és visszavonásról WordPress-operátor dönt. Az új szervezet felvétele és a portál felülete következő munkacsomag.
+
+## Szerződés
+
+- `GET` és `POST /wp-json/sharity/v1/ngo-admin/representation/<ngo_id>`. A pozitív azonosító az útvonalból érkezik. A szerver a képviselőt az `ImpactShop_Sharity_Web_Session::authenticate_request()` által igazolt, élő tulajdonosi munkamenetből állapítja meg. A kérés törzsében vagy queryben küldött személy és szervezet nem mérvadó.
+- Sikeres válasz `ok`, `ngo_id`, `request_id`, `state` mezőkkel. Az állapot `none`, `pending` vagy `active`. Ismételt kérelem a nyitott rekordot adja vissza. Visszavonás után új kérés nyitható, a lezárt döntés megmarad. A válaszok `private, no-store` fejléccel érkeznek.
+- A szerveroldali `sharity_ngo_admin_require_representation()` aktuális munkamenetből ellenőrzi az aktív szervezeti kötést. A hívó felel a konkrét üzleti művelet jogáért és a visszavonással szembeni írási sorrendért. A segédfüggvény visszatérési értéke élő ellenőrzés, tárolt döntésként vagy későbbi írás engedélyeként nem használható.
+- A régi Körök-regisztráció más jogkört kezel. A portál képviselete nem keletkezik korábbi körtagságból.
+
+## Átvétel és rollback
+
+A modul alaphelyzetben OFF. A láthatóságot a `sharity_ngo_admin_representation_enabled` WordPress-opció `1` értéke nyitja. A tervezett staging-sorrend a két belső modul, a betöltő, a `wp sharity ngo-admin representation-schema --apply`, majd két fiktív szervezet belépett próbája. A séma kompatibilitási eltérésnél leáll. A futó HTTP-út nem végez sémamódosítást.
+
+Az operátor az ellenőrzött szervezeti csatornán kapott kérelemazonosítót és a kanonikus NGO-t egyezteti a képviselővel. A `representation-approve <request-id> --ngo=<ngo-id> --apply` és `representation-revoke <request-id> --ngo=<ngo-id> --apply` a `wp --user=<operator> sharity ngo-admin` alatt fut. Jogosult WordPress-operátor és az adott site szükséges. A visszavonás kikapcsolt webes elérés mellett is működik.
+
+A Bástya meglévő egyfájlos kiadásán a scope kizárólag a három új PHP-fájl. Kiadás előtt a célfájlokra külön előállapot és mentési terv szükséges. Visszaállításkor először az opciót kell kikapcsolni, majd a pontos saját release ID és kiadott hash alapján kezelni a fájlvisszaállítást. A képviseleti döntések és visszavonások megőrzendők.
+
+Helyi próba `php tests/sharity-ngo-admin-representation.test.php`. Az izolált MySQL/MariaDB próba `SHARITY_NGO_ADMIN_TEST_PORT=<izolált port> php tests/sharity-ngo-admin-representation-mysql.test.php`. A második próba a repo helyi MySQL-fixture hozzáférését használja, és kizárólag a saját véletlenszerű nevű adatbázisában hoz létre adatot. 2026. december 2-án a próba elkülönített, loopbackre kötött MySQL Community Server 8.4.11 példányon sikeres volt. Ellenőrizte a séma ismételt alkalmazását, a hiányos egyedi index elutasítását, az ismételt kérelmet, a másik képviselő és NGO kizárását, az inaktív szervezet elutasítását, a döntések megőrzését és a visszavonás utáni új kérelmet. A Bástya éles telepítési visszaolvasása és a belépett staging próba külön követendő.
