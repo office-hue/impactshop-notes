@@ -1,3 +1,7 @@
+## 2026-12-03 — Civil Admin űrlap beküldése
+
+A két elkülönített böngésző staging próbáján a belépőűrlap `Origin: null` miatt HTTP 403-at kapott. Az űrlapválasz `strict-origin` szabályt kap, amely a staging hostot megtartja, az aláírt URL útvonalát és paramétereit elhagyja. A két belépett próba és a staging OFF visszaolvasás a javított kiadáson következik.
+
 ## 2026-12-03 — NGO Admin Preview belépés
 
 A staging saját belépési oldala megőrzi a meglévő tulajdonosi süti szabályát. A Preview-kód felhasználását és a munkamenet-írást közös tranzakció védi. [Átvétel és visszaállítás](docs/sharity-ngo-admin-representation.md).

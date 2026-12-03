@@ -23,6 +23,8 @@ A `sharity-ngo-admin-preview.php` a dedikált staging adatbázisban, két fiktí
 
 A böngésző a staging saját oldaláról küldi el a belépési űrlapot, így a WordPress meglévő szigorú tulajdonosi sütije a szerverhez ér. A külön Preview-kódot PKCE, originhez kötött állapot és rövid lejárat védi. A kód felhasználása és a natív formátumú munkamenet létrehozása ugyanabban az adatbázis-tranzakcióban történik. Új próbához két külön szintetikus böngészőkörnyezet és a ténylegesen betöltődött Preview ellenőrzése szükséges.
 
+A belépőűrlap `strict-origin` szabálya megőrzi a staging `Origin` fejlécet a POST-on, és a `Referer` fejlécből kihagyja az aláírt URL útvonalát és paramétereit. A Preview-ba visszairányító válasz `no-referrer` szabályt küld.
+
 A próba végén először a Preview konfigurációját kell lezárni, majd a pontosan azonosított próbakódokat, munkameneteket és szintetikus tulajdonosi rekordokat eltávolítani. A képviseleti funkció staging OFF állapotát HTTPS-en vissza kell olvasni. Fájlvisszaállításhoz a Bástya saját release ID-je és a kiadott hash szükséges.
 
 A Bástya meglévő egyfájlos kiadásán a scope kizárólag a három új PHP-fájl. Kiadás előtt a célfájlokra külön előállapot és mentési terv szükséges. Visszaállításkor először az opciót kell kikapcsolni, majd a pontos saját release ID és kiadott hash alapján kezelni a fájlvisszaállítást. A képviseleti döntések és visszavonások megőrzendők.

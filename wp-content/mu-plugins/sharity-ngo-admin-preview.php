@@ -101,6 +101,8 @@ function sharity_ngo_preview_prepare(WP_REST_Request $request): WP_REST_Response
     $html .= '<button type="submit">Folytatás a Civil Adminba</button></form></html>';
     $response = sharity_ngo_preview_response($html, 200);
     $response->header('Content-Type', 'text/html; charset=utf-8');
+    // Keep the staging Origin on the form POST without sending the signed URL as the Referer.
+    $response->header('Referrer-Policy', 'strict-origin');
     $response->header('Content-Security-Policy', "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     $response->header('X-Content-Type-Options', 'nosniff');
     return $response;
