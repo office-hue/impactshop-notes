@@ -1,3 +1,7 @@
+## 2026-12-03 — NGO Admin staging
+
+A staging WordPress elkülönített MariaDB-n fut, a másolt 219 tábla rekordszámai egyeznek a forrással. A #316 betöltődött és a képviseleti séma ellenőrzött. A képviselet kikapcsolva marad a WP-CLI javítás kiadásáig és a két NGO-s átvételig. [Képviseleti szerződés és visszaállítás](docs/sharity-ngo-admin-representation.md).
+
 ## 2026-12-02 — NGO Admin, helyi képviseleti csomag
 
 A WP-képviselet első, kikapcsolt forrásváltozata elkészült az igazolt meglévő NGO-khoz. A helyi belépési és operátori próba, valamint az izolált MySQL 8.4.11 séma- és állapotpróba sikeres. A staging, éles kiadás és aktiválás nyitott. [Képviseleti szerződés és visszaállítás](docs/sharity-ngo-admin-representation.md).

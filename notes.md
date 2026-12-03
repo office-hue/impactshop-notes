@@ -1,3 +1,7 @@
+## 2026-12-03 — NGO Admin WP-CLI
+
+A staging átvétel a WP-CLI 2.12 kapcsolóértelmezésén állt meg. A javított séma-, jóváhagyási és visszavonási parancsleírást a stagingen futó WP-CLI parserével ellenőriztük. [Képviseleti parancsok](docs/sharity-ngo-admin-representation.md).
+
 ## 2026-12-02 — NGO Admin, helyi képviseleti csomag
 
 A WP-képviselet első, kikapcsolt forrásváltozata elkészült az igazolt meglévő NGO-khoz. A helyi belépési és operátori próba, valamint az izolált MySQL 8.4.11 séma- és állapotpróba sikeres. A staging, éles kiadás és aktiválás nyitott. [Képviseleti szerződés és visszaállítás](docs/sharity-ngo-admin-representation.md).
