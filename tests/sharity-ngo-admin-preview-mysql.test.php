@@ -128,8 +128,10 @@ try {
     $GLOBALS['options']['sharity_ngo_admin_preview_auth'] = ['origin' => $origin, 'key' => $key, 'owners' => [$fakeA, $fakeB]];
     $connection->query($wpdb->prepare('INSERT INTO stg_grants VALUES (%s, %s, 1), (%s, %s, 1)', $grantA, $fakeA, $grantB, $fakeB));
     $proof = sharity_ngo_preview_prepare(new WP_REST_Request($signed));
-    check($proof->get_status() === 200 && strpos($proof->get_data(), 'method="post"') !== false
-        && strpos($proof->headers['Content-Security-Policy'], "form-action 'self'") !== false, 'Signed prepare did not serve a scoped document.');
+    check($proof->get_status() === 200 && strpos($proof->get_data(), 'method="post"') !== false, 'Signed prepare did not serve the form.');
+    $callback = $origin . SHARITY_NGO_PREVIEW_CALLBACK;
+    check($proof->headers['Content-Security-Policy'] === "default-src 'none'; form-action 'self' {$callback}; base-uri 'none'; frame-ancestors 'none'",
+        'The browser must be able to submit to staging and follow only the configured Preview callback.');
     check($proof->headers['Referrer-Policy'] === 'strict-origin', 'Form POST must preserve its staging Origin and omit the signed URL from the Referer.');
     check(sharity_ngo_preview_prepare(new WP_REST_Request(array_replace($signed, ['ticket' => str_repeat('f', 64)])))->get_status() === 403, 'Forged ticket accepted.');
     [$stale] = attempt('z', $origin, $key, time() - 3);

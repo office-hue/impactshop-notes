@@ -1,3 +1,7 @@
+## 2026-12-03 — Civil Admin böngészős visszatérés
+
+A #319 stagingen helyreállította a böngésző űrlapjának `Origin` fejlécét. Mindkét fiktív munkamenethez kiadtuk az egyszeri kódot, majd a Chromium az űrlap Content Security Policy tiltása miatt megállította a visszairányítást. Az űrlap a konfigurált egyedi Preview callbacket kapja meg engedélyezett célként. A staging mindkét kapcsolója visszaolvasva OFF.
+
 ## 2026-12-03 — Civil Admin űrlap beküldése
 
 A két elkülönített böngésző staging próbáján a belépőűrlap `Origin: null` miatt HTTP 403-at kapott. Az űrlapválasz `strict-origin` szabályt kap, amely a staging hostot megtartja, az aláírt URL útvonalát és paramétereit elhagyja. A két belépett próba és a staging OFF visszaolvasás a javított kiadáson következik.

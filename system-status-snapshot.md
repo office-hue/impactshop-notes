@@ -1,3 +1,7 @@
+## 2026-12-03 — Civil Admin staging visszairányítás
+
+A Bástya #319 kiadása betöltődött. Két külön Chromium-környezetben az űrlap POST már kiadta az egyszeri kódot. A Preview-ba tartó visszairányítást Chromium `form-action` tiltás miatt állította meg. A javítás a pontos callback címre szűkül, és külön staging kiadásra vár. A képviselet és a belépésátadás OFF.
+
 ## 2026-12-03 — Civil Admin böngészős staging próba
 
 A #2349 védett Preview belépője betöltődött. A két külön böngésző mérése a WordPress űrlap POST-ján `Origin: null` és HTTP 403 eredményt adott. A próbarekordok törölve, a staging belépésátadás és a képviselet visszaolvasva OFF. A form fejlécének javítása forrásváltozás, a javított staging átvétel nyitott.
