@@ -1,3 +1,7 @@
+## 2026-12-03 — NGO Admin Preview belépési forrás
+
+Külön staging belépési út készült a Civil Admin fiktív tulajdonosi próbájához. Az elkülönített célpont, a Preview beállítása és a két belépett próba kiadáskor ellenőrizendő. [Staging belépési út](docs/sharity-ngo-admin-representation.md).
+
 ## 2026-12-03 — NGO Admin staging
 
 A staging WordPress elkülönített MariaDB-n fut, a másolt 219 tábla rekordszámai egyeznek a forrással. A #316 betöltődött és a képviseleti séma ellenőrzött. A képviselet kikapcsolva marad a WP-CLI javítás kiadásáig és a két NGO-s átvételig. [Képviseleti szerződés és visszaállítás](docs/sharity-ngo-admin-representation.md).

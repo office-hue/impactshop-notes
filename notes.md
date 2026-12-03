@@ -1,3 +1,7 @@
+## 2026-12-03 — NGO Admin Preview belépés
+
+A staging saját belépési oldala megőrzi a meglévő tulajdonosi süti szabályát. A Preview-kód felhasználását és a munkamenet-írást közös tranzakció védi. [Átvétel és visszaállítás](docs/sharity-ngo-admin-representation.md).
+
 ## 2026-12-03 — NGO Admin WP-CLI
 
 A staging átvétel a WP-CLI 2.12 kapcsolóértelmezésén állt meg. A javított séma-, jóváhagyási és visszavonási parancsleírást a stagingen futó WP-CLI parserével ellenőriztük. [Képviseleti parancsok](docs/sharity-ngo-admin-representation.md).
