@@ -139,7 +139,7 @@ if (defined('WP_CLI') && WP_CLI) {
             return;
         }
         WP_CLI::success('A képviseleti séma ellenőrizve.');
-    }, ['synopsis' => '--apply']);
+    }, ['synopsis' => '[--apply]']);
 
     foreach (['approve', 'revoke'] as $action) {
         WP_CLI::add_command('sharity ngo-admin representation-' . $action,
@@ -168,7 +168,7 @@ if (defined('WP_CLI') && WP_CLI) {
                 }
                 WP_CLI::success('A képviseleti döntés rögzítve.');
             },
-            ['synopsis' => '<request-id> --ngo=<ngo-id> --apply']
+            ['synopsis' => '<request-id> --ngo=<ngo-id> [--apply]']
         );
     }
     unset($action);
