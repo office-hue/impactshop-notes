@@ -17,6 +17,14 @@ Az operátor az ellenőrzött szervezeti csatornán kapott kérelemazonosítót 
 
 A WP-CLI 2.12 az `[--apply]` szintaxist kapcsolóként ismeri fel. Mindhárom parancs a futtatáskor is ellenőrzi a kapcsoló meglétét, ezért az elhagyása esetén adatbázismódosítás előtt leáll.
 
+## Staging Preview belépés
+
+A `sharity-ngo-admin-preview.php` a dedikált staging adatbázisban, két fiktív tulajdonossal és az aktuális Preview kiadási rekordban visszaolvasott pontos HTTPS-originnel futtatható. A privát, ideiglenes `sharity_ngo_admin_preview_auth` beállítás tartalmazza az `origin`, `key` és `owners` mezőket. A kulcs csak az adott Preview futás és a WordPress staging között használható.
+
+A böngésző a staging saját oldaláról küldi el a belépési űrlapot, így a WordPress meglévő szigorú tulajdonosi sütije a szerverhez ér. A külön Preview-kódot PKCE, originhez kötött állapot és rövid lejárat védi. A kód felhasználása és a natív formátumú munkamenet létrehozása ugyanabban az adatbázis-tranzakcióban történik. Új próbához két külön szintetikus böngészőkörnyezet és a ténylegesen betöltődött Preview ellenőrzése szükséges.
+
+A próba végén először a Preview konfigurációját kell lezárni, majd a pontosan azonosított próbakódokat, munkameneteket és szintetikus tulajdonosi rekordokat eltávolítani. A képviseleti funkció staging OFF állapotát HTTPS-en vissza kell olvasni. Fájlvisszaállításhoz a Bástya saját release ID-je és a kiadott hash szükséges.
+
 A Bástya meglévő egyfájlos kiadásán a scope kizárólag a három új PHP-fájl. Kiadás előtt a célfájlokra külön előállapot és mentési terv szükséges. Visszaállításkor először az opciót kell kikapcsolni, majd a pontos saját release ID és kiadott hash alapján kezelni a fájlvisszaállítást. A képviseleti döntések és visszavonások megőrzendők.
 
 Helyi próba `php tests/sharity-ngo-admin-representation.test.php`. Az izolált MySQL/MariaDB próba `SHARITY_NGO_ADMIN_TEST_PORT=<izolált port> php tests/sharity-ngo-admin-representation-mysql.test.php`. A második próba a repo helyi MySQL-fixture hozzáférését használja, és kizárólag a saját véletlenszerű nevű adatbázisában hoz létre adatot. 2026. december 2-án a próba elkülönített, loopbackre kötött MySQL Community Server 8.4.11 példányon sikeres volt. Ellenőrizte a séma ismételt alkalmazását, a hiányos egyedi index elutasítását, az ismételt kérelmet, a másik képviselő és NGO kizárását, az inaktív szervezet elutasítását, a döntések megőrzését és a visszavonás utáni új kérelmet. A Bástya éles telepítési visszaolvasása és a belépett staging próba külön követendő.

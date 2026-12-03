@@ -1,0 +1,214 @@
+<?php
+
+$port = filter_var(getenv('SHARITY_NGO_ADMIN_TEST_PORT'), FILTER_VALIDATE_INT, [
+    'options' => ['min_range' => 1024, 'max_range' => 65535],
+]);
+if ($port === false || $port === 3306) {
+    fwrite(STDERR, "An isolated loopback MySQL/MariaDB fixture port is required.\n");
+    exit(2);
+}
+
+define('ABSPATH', __DIR__ . '/');
+define('DB_NAME', 'sharityh_ngo_stage');
+
+class WP_REST_Request
+{
+    public function __construct(private array $data = [], private array $headers = []) {}
+    public function get_query_params(): array { return $this->data; }
+    public function get_body_params(): array { return $this->data; }
+    public function get_json_params(): array { return $this->data; }
+    public function get_header(string $name): string { return $this->headers[$name] ?? ''; }
+}
+
+class WP_REST_Response
+{
+    public array $headers = [];
+    public function __construct(public mixed $data, private int $status) {}
+    public function get_status(): int { return $this->status; }
+    public function get_data(): mixed { return $this->data; }
+    public function header(string $name, string $value): void { $this->headers[$name] = $value; }
+}
+
+final class PreviewFixtureWpdb
+{
+    public string $prefix = 'stg_';
+    public function __construct(public mysqli $dbh) {}
+
+    public function prepare(string $sql, string ...$values): string
+    {
+        $cursor = 0;
+        return preg_replace_callback('/%s/', function () use (&$cursor, $values): string {
+            return "'" . $this->dbh->real_escape_string($values[$cursor++]) . "'";
+        }, $sql);
+    }
+}
+
+class ImpactShop_Sharity_Web_Session
+{
+    public static function owner_grant_active(string $grant, string $owner, bool $lock = false): ?bool
+    {
+        global $wpdb;
+        return (bool) $wpdb->dbh->query($wpdb->prepare(
+            'SELECT grant_hash FROM stg_grants WHERE grant_hash = %s AND pseudo_id = %s AND active = 1' . ($lock ? ' FOR UPDATE' : ''),
+            $grant, $owner
+        ))->fetch_assoc();
+    }
+
+    public static function subject_ref_for_pseudo(string $owner): string
+    {
+        return 'hmac-sha256:' . hash_hmac('sha256', $owner, 'fixture-subject');
+    }
+}
+
+function get_option(string $name, mixed $default = null): mixed { return $GLOBALS['options'][$name] ?? $default; }
+function add_action(...$ignored): void {}
+function add_filter(...$ignored): void {}
+function esc_attr(string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
+function impactshop_identity_owner_grant_table(): string { return 'stg_grants'; }
+function impactshop_identity_owner_current_valid_grant_hash(): ?string { return $GLOBALS['fixture_grant'] ?? null; }
+
+require __DIR__ . '/../wp-content/mu-plugins/sharity-ngo-admin-preview.php';
+
+function check(bool $valid, string $label): void
+{
+    if (!$valid) {
+        throw new RuntimeException($label);
+    }
+}
+
+function attempt(string $marker, string $origin, string $key, ?int $expires = null): array
+{
+    $state = str_repeat($marker, 43);
+    $verifier = str_repeat(strtoupper($marker), 43);
+    $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+    $expires = (string) ($expires ?? time() + 100);
+    $binding = implode("\n", ['ngo-admin-preview-start-v1', $origin . SHARITY_NGO_PREVIEW_CALLBACK, $expires, $state, $challenge]);
+    $ticket = hash_hmac('sha256', $binding, $key);
+    return [compact('state', 'challenge', 'expires', 'ticket'), $verifier];
+}
+
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$connection = new mysqli('127.0.0.1', 'root', 'isolated-donation-test-only', '', $port);
+if (($argv[1] ?? '') === '--exchange-worker') {
+    $connection->select_db('sharityh_ngo_stage');
+    $wpdb = new PreviewFixtureWpdb($connection);
+    $fixture = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
+    $GLOBALS['options'] = $fixture['options'];
+    echo "ready\n";
+    flush();
+    $result = sharity_ngo_preview_exchange(new WP_REST_Request($fixture['exchange'], $fixture['auth']));
+    echo $result->get_status(), "\n";
+    $connection->close();
+    exit;
+}
+
+$connection->query('CREATE DATABASE sharityh_ngo_stage');
+try {
+    $connection->select_db('sharityh_ngo_stage');
+    $wpdb = new PreviewFixtureWpdb($connection);
+    $connection->query("CREATE TABLE stg_grants (grant_hash CHAR(64) PRIMARY KEY, pseudo_id VARCHAR(32), active TINYINT NOT NULL) ENGINE=InnoDB");
+    $connection->query("CREATE TABLE stg_impact_sharity_web_handoffs (
+        code_hash CHAR(64) PRIMARY KEY, pseudo_id VARCHAR(32) NOT NULL, owner_grant_hash CHAR(64) NULL,
+        state_hash CHAR(64) NOT NULL, code_challenge VARCHAR(128) NOT NULL, return_intent VARCHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL, issued_at_utc DATETIME NOT NULL, expires_at_utc DATETIME NOT NULL, used_at_utc DATETIME NULL
+    ) ENGINE=InnoDB");
+    $connection->query("CREATE TABLE stg_impact_sharity_web_sessions (
+        session_hash CHAR(64) PRIMARY KEY, pseudo_id VARCHAR(32) NOT NULL, owner_grant_hash CHAR(64) NULL,
+        subject_ref VARCHAR(76) NOT NULL, status VARCHAR(16) NOT NULL, issued_at_utc DATETIME NOT NULL, expires_at_utc DATETIME NOT NULL
+    ) ENGINE=InnoDB");
+    $key = str_repeat('k', 43);
+    $origin = 'https://ngo-pilot-fixture.vercel.app';
+    $fakeA = 'fakeowner111';
+    $fakeB = 'fakeowner222';
+    $grantA = hash('sha256', $fakeA);
+    $grantB = hash('sha256', $fakeB);
+    $GLOBALS['options']['siteurl'] = SHARITY_NGO_PREVIEW_WP_ROOT;
+    [$signed, $verifier] = attempt('a', $origin, $key);
+    check(sharity_ngo_preview_prepare(new WP_REST_Request($signed))->get_status() === 404, 'Unconfigured stage exposed prepare.');
+    $GLOBALS['options']['sharity_ngo_admin_preview_auth'] = ['origin' => $origin, 'key' => $key, 'owners' => [$fakeA, $fakeB]];
+    $connection->query($wpdb->prepare('INSERT INTO stg_grants VALUES (%s, %s, 1), (%s, %s, 1)', $grantA, $fakeA, $grantB, $fakeB));
+    $proof = sharity_ngo_preview_prepare(new WP_REST_Request($signed));
+    check($proof->get_status() === 200 && strpos($proof->get_data(), 'method="post"') !== false
+        && strpos($proof->headers['Content-Security-Policy'], "form-action 'self'") !== false, 'Signed prepare did not serve a scoped document.');
+    check(sharity_ngo_preview_prepare(new WP_REST_Request(array_replace($signed, ['ticket' => str_repeat('f', 64)])))->get_status() === 403, 'Forged ticket accepted.');
+    [$stale] = attempt('z', $origin, $key, time() - 3);
+    check(sharity_ngo_preview_prepare(new WP_REST_Request($stale))->get_status() === 403, 'Expired ticket accepted.');
+
+    $_COOKIE['impactshop_pseudo_id'] = 'anotherfake9';
+    $GLOBALS['fixture_grant'] = $grantA;
+    $sameOrigin = ['origin' => 'https://app.sharity.hu'];
+    check(sharity_ngo_preview_start(new WP_REST_Request($signed, $sameOrigin))->get_status() === 403, 'Unknown synthetic owner accepted.');
+    $_COOKIE['impactshop_pseudo_id'] = $fakeA;
+    check(sharity_ngo_preview_start(new WP_REST_Request($signed, ['origin' => $origin]))->get_status() === 403, 'Cross-origin start accepted.');
+    $started = sharity_ngo_preview_start(new WP_REST_Request($signed, $sameOrigin));
+    check($started->get_status() === 303 && str_starts_with($started->headers['Location'], $origin . SHARITY_NGO_PREVIEW_CALLBACK . '?'), 'Wrong callback origin.');
+    check(sharity_ngo_preview_start(new WP_REST_Request($signed, $sameOrigin))->get_status() === 409, 'Duplicate start issued another code.');
+    parse_str(parse_url($started->headers['Location'], PHP_URL_QUERY), $flow);
+    $exchange = $flow + ['verifier' => $verifier, 'preview_origin' => $origin];
+    $auth = ['authorization' => 'Bearer ' . $key];
+    check(sharity_ngo_preview_exchange(new WP_REST_Request($exchange))->get_status() === 401, 'Missing service auth accepted.');
+    check(sharity_ngo_preview_exchange(new WP_REST_Request(array_replace($exchange, ['code' => 'sw_code_' . str_repeat('c', 43)]), $auth))->get_status() === 400, 'Legacy code accepted.');
+    check(sharity_ngo_preview_exchange(new WP_REST_Request(array_replace($exchange, ['verifier' => str_repeat('x', 43)]), $auth))->get_status() === 403, 'Wrong PKCE accepted.');
+    $connection->query("CREATE TRIGGER fixture_fail_session BEFORE INSERT ON stg_impact_sharity_web_sessions FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'");
+    $failed = sharity_ngo_preview_exchange(new WP_REST_Request($exchange, $auth));
+    check($failed->get_status() === 503 && $failed->get_data() === ['ok' => false], 'Insert error incorrectly released a token.');
+    check($connection->query('SELECT status FROM stg_impact_sharity_web_handoffs')->fetch_row()[0] === 'issued', 'Failed insert consumed the handoff.');
+    $connection->query('DROP TRIGGER fixture_fail_session');
+    $session = sharity_ngo_preview_exchange(new WP_REST_Request($exchange, $auth));
+    check($session->get_status() === 200 && preg_match('/^sw_session_[A-Za-z0-9_-]{43}$/D', $session->get_data()['session_token']) === 1, 'Valid exchange generated no native-format session.');
+    check(sharity_ngo_preview_exchange(new WP_REST_Request($exchange, $auth))->get_status() === 403, 'Consumed code accepted.');
+    $stored = $connection->query('SELECT session_hash, pseudo_id, owner_grant_hash FROM stg_impact_sharity_web_sessions')->fetch_assoc();
+    check($stored['session_hash'] === hash('sha256', $session->get_data()['session_token'])
+        && $stored['pseudo_id'] === $fakeA && $stored['owner_grant_hash'] === $grantA, 'Native grant binding or hashed storage failed.');
+
+    [$race, $raceVerifier] = attempt('r', $origin, $key);
+    $raceStart = sharity_ngo_preview_start(new WP_REST_Request($race, $sameOrigin));
+    check($raceStart->get_status() === 303, 'Replay fixture could not start.');
+    parse_str(parse_url($raceStart->headers['Location'], PHP_URL_QUERY), $raceFlow);
+    $workerInput = json_encode([
+        'options' => $GLOBALS['options'],
+        'exchange' => $raceFlow + ['verifier' => $raceVerifier, 'preview_origin' => $origin],
+        'auth' => $auth,
+    ], JSON_THROW_ON_ERROR);
+    $connection->begin_transaction();
+    $connection->query($wpdb->prepare(
+        'SELECT code_hash FROM stg_impact_sharity_web_handoffs WHERE code_hash = %s FOR UPDATE',
+        hash('sha256', $raceFlow['code'])
+    ));
+    $workers = [];
+    try {
+        for ($i = 0; $i < 2; $i++) {
+            $worker = proc_open([PHP_BINARY, __FILE__, '--exchange-worker'], [['pipe', 'r'], ['pipe', 'w'], STDERR], $pipes);
+            check(is_resource($worker), 'Concurrent exchange worker could not start.');
+            $workers[] = [$worker, $pipes[1]];
+            fwrite($pipes[0], $workerInput);
+            fclose($pipes[0]);
+            check(fgets($pipes[1]) === "ready\n", 'Concurrent exchange worker was not ready.');
+        }
+    } finally {
+        $connection->commit();
+    }
+    $statuses = [];
+    foreach ($workers as [$worker, $output]) {
+        $statuses[] = (int) stream_get_contents($output);
+        fclose($output);
+        check(proc_close($worker) === 0, 'Concurrent exchange worker failed.');
+    }
+    sort($statuses);
+    check($statuses === [200, 403], 'Concurrent exchange did not produce exactly one success.');
+
+    $_COOKIE['impactshop_pseudo_id'] = $fakeB;
+    $GLOBALS['fixture_grant'] = $grantB;
+    [$other, $otherVerifier] = attempt('b', $origin, $key);
+    $next = sharity_ngo_preview_start(new WP_REST_Request($other, $sameOrigin));
+    check($next->get_status() === 303, 'Second owner could not start.');
+    parse_str(parse_url($next->headers['Location'], PHP_URL_QUERY), $otherFlow);
+    $connection->query($wpdb->prepare('UPDATE stg_grants SET active = 0 WHERE grant_hash = %s', $grantB));
+    $denied = sharity_ngo_preview_exchange(new WP_REST_Request($otherFlow + ['verifier' => $otherVerifier, 'preview_origin' => $origin], $auth));
+    check($denied->get_status() === 403
+        && (int) $connection->query('SELECT COUNT(*) FROM stg_impact_sharity_web_sessions')->fetch_row()[0] === 2, 'Revoked owner received a session.');
+    echo "NGO Preview handoff and atomic session exchange OK\n";
+} finally {
+    $connection->query('DROP DATABASE sharityh_ngo_stage');
+    $connection->close();
+}
