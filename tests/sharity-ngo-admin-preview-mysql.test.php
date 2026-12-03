@@ -130,6 +130,7 @@ try {
     $proof = sharity_ngo_preview_prepare(new WP_REST_Request($signed));
     check($proof->get_status() === 200 && strpos($proof->get_data(), 'method="post"') !== false
         && strpos($proof->headers['Content-Security-Policy'], "form-action 'self'") !== false, 'Signed prepare did not serve a scoped document.');
+    check($proof->headers['Referrer-Policy'] === 'strict-origin', 'Form POST must preserve its staging Origin and omit the signed URL from the Referer.');
     check(sharity_ngo_preview_prepare(new WP_REST_Request(array_replace($signed, ['ticket' => str_repeat('f', 64)])))->get_status() === 403, 'Forged ticket accepted.');
     [$stale] = attempt('z', $origin, $key, time() - 3);
     check(sharity_ngo_preview_prepare(new WP_REST_Request($stale))->get_status() === 403, 'Expired ticket accepted.');
@@ -140,8 +141,10 @@ try {
     check(sharity_ngo_preview_start(new WP_REST_Request($signed, $sameOrigin))->get_status() === 403, 'Unknown synthetic owner accepted.');
     $_COOKIE['impactshop_pseudo_id'] = $fakeA;
     check(sharity_ngo_preview_start(new WP_REST_Request($signed, ['origin' => $origin]))->get_status() === 403, 'Cross-origin start accepted.');
+    check(sharity_ngo_preview_start(new WP_REST_Request($signed, ['origin' => 'null']))->get_status() === 403, 'Opaque-origin start accepted.');
     $started = sharity_ngo_preview_start(new WP_REST_Request($signed, $sameOrigin));
     check($started->get_status() === 303 && str_starts_with($started->headers['Location'], $origin . SHARITY_NGO_PREVIEW_CALLBACK . '?'), 'Wrong callback origin.');
+    check($started->headers['Referrer-Policy'] === 'no-referrer', 'Preview redirect can disclose the staging URL as a Referer.');
     check(sharity_ngo_preview_start(new WP_REST_Request($signed, $sameOrigin))->get_status() === 409, 'Duplicate start issued another code.');
     parse_str(parse_url($started->headers['Location'], PHP_URL_QUERY), $flow);
     $exchange = $flow + ['verifier' => $verifier, 'preview_origin' => $origin];
