@@ -1,3 +1,7 @@
+## 2026-12-04 — Civil Admin profilpiszkozat
+
+A szervezeti bemutatkozás és HTTPS-hivatkozások privát, verziózott staging piszkozatot kapnak. A WordPress aktív képviseletet és két kijelölt fiktív NGO-t ellenőriz. A mentés nem publikál az NGO Cardra. [Staging séma és visszaállítás](docs/sharity-ngo-admin-representation.md#staging-profilpiszkozat)
+
 ## 2026-12-03 — Civil Admin böngészős visszatérés
 
 A #319 stagingen helyreállította a böngésző űrlapjának `Origin` fejlécét. Mindkét fiktív munkamenethez kiadtuk az egyszeri kódot, majd a Chromium az űrlap Content Security Policy tiltása miatt megállította a visszairányítást. Az űrlap a konfigurált egyedi Preview callbacket kapja meg engedélyezett célként. A staging mindkét kapcsolója visszaolvasva OFF.

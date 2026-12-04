@@ -1,3 +1,7 @@
+## 2026-12-04 — Civil Admin profilpiszkozat
+
+Forrásváltozás a staging Preview két fiktív szervezetének privát piszkozatmentéséhez. A hozzá tartozó séma, Bástya fájlkiadás és belépett staging próba külön követendő. [Staging profilpiszkozat](docs/sharity-ngo-admin-representation.md#staging-profilpiszkozat)
+
 ## 2026-12-03 — Civil Admin staging visszairányítás
 
 A Bástya #319 kiadása betöltődött. Két külön Chromium-környezetben az űrlap POST már kiadta az egyszeri kódot. A Preview-ba tartó visszairányítást Chromium `form-action` tiltás miatt állította meg. A javítás a pontos callback címre szűkül, és külön staging kiadásra vár. A képviselet és a belépésátadás OFF.
