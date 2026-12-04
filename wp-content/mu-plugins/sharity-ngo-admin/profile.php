@@ -125,10 +125,15 @@ function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Resp
         }
 
         $payload = json_encode($draft, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $sql = $version === 0
-            ? $wpdb->prepare("INSERT INTO {$profile} (ngo_id, version, payload) VALUES (%d, 1, %s)", $ngoId, $payload)
-            : $wpdb->prepare("UPDATE {$profile} SET version = version + 1, payload = %s WHERE ngo_id = %d AND version = %d", $payload, $ngoId, $version);
-        if ($db->query($sql) !== true || $db->affected_rows !== 1 || !$db->commit()) {
+        // Bind the payload on this connection without WordPress query filtering or reconnecting.
+        if ($version === 0) {
+            $statement = $db->prepare("INSERT INTO {$profile} (ngo_id, version, payload) VALUES (?, 1, ?)");
+            $params = [$ngoId, $payload];
+        } else {
+            $statement = $db->prepare("UPDATE {$profile} SET version = version + 1, payload = ? WHERE ngo_id = ? AND version = ?");
+            $params = [$payload, $ngoId, $version];
+        }
+        if (!$statement || !$statement->execute($params) || $statement->affected_rows !== 1 || !$db->commit()) {
             return sharity_ngo_admin_error('profile_unavailable', 503);
         }
         $inTransaction = false;

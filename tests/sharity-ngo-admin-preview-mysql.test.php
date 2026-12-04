@@ -42,7 +42,9 @@ final class PreviewFixtureWpdb
         $cursor = 0;
         return preg_replace_callback('/%[sd]/', function (array $match) use (&$cursor, $values): string {
             $value = $values[$cursor++];
-            return $match[0] === '%d' ? (string) (int) $value : "'" . $this->dbh->real_escape_string($value) . "'";
+            // WordPress replaces percent signs in escaped values until its query filter restores them.
+            return $match[0] === '%d' ? (string) (int) $value
+                : "'" . str_replace('%', '{fixture-wpdb-placeholder}', $this->dbh->real_escape_string($value)) . "'";
         }, $sql);
     }
 }
@@ -255,7 +257,12 @@ try {
     $profile = static fn (int $id, string $owner, ?array $input = null) => sharity_ngo_admin_profile_route(
         new WP_REST_Request($input ?? [], ['test-pseudo' => $owner], $id, $input === null ? 'GET' : 'POST')
     );
-    $draft = ['introduction' => 'Árvíztűrő tükörfúrógép', 'logo_url' => 'https://example.org/logo.png', 'cover_url' => '', 'links' => ['https://example.org/']];
+    $draft = [
+        'introduction' => 'Árvíztűrő tükörfúrógép 100%',
+        'logo_url' => 'https://example.org/logo%20civil.png',
+        'cover_url' => '',
+        'links' => ['https://example.org/?q=ny%C3%ADlt%20nap'],
+    ];
     $GLOBALS['options']['sharity_ngo_admin_representation_enabled'] = '1';
     check($profile(71, $fakeA)->get_status() === 404, 'Draft access opened before the staging fixture IDs were configured.');
     $GLOBALS['options']['sharity_ngo_admin_preview_auth']['ngo_ids'] = [71, 72];
@@ -269,7 +276,9 @@ try {
     $conflict = $profile(71, $fakeA, ['version' => 0, 'draft' => array_replace($draft, ['introduction' => 'Elavult változat'])]);
     check($conflict->get_status() === 409 && $conflict->get_data()['draft'] === $draft, 'A stale version overwrote the latest draft.');
     check($profile(71, $fakeA, ['version' => 1, 'draft' => array_replace($draft, ['logo_url' => 'http://example.org/'])])->get_status() === 400, 'A non-HTTPS URL was accepted.');
-    check($profile(71, $fakeA, ['version' => 1, 'draft' => $draft])->get_data()['version'] === 2, 'A current version could not be saved.');
+    $updated = array_replace($draft, ['introduction' => 'Támogatási cél 75%', 'links' => ['https://example.org/?q=75%25']]);
+    check($profile(71, $fakeA, ['version' => 1, 'draft' => $updated])->get_data()['version'] === 2, 'A current version could not be saved.');
+    check($profile(71, $fakeA)->get_data()['draft'] === $updated, 'Updated draft did not round-trip.');
     $connection->begin_transaction();
     try {
         $connection->query("UPDATE stg_sharity_ngo_representation SET state='revoked', open_slot=NULL WHERE ngo_id=71");
