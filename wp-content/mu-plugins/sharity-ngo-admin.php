@@ -13,5 +13,8 @@ if (is_readable($sharity_ngo_admin_dir . 'representation-store.php')
     && is_readable($sharity_ngo_admin_dir . 'representation.php')) {
     require_once $sharity_ngo_admin_dir . 'representation-store.php';
     require_once $sharity_ngo_admin_dir . 'representation.php';
+    if (is_readable($sharity_ngo_admin_dir . 'profile.php')) {
+        require_once $sharity_ngo_admin_dir . 'profile.php';
+    }
 }
 unset($sharity_ngo_admin_dir);
