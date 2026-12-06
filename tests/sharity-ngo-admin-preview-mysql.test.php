@@ -560,8 +560,12 @@ try {
         } finally {
             $connection->query('RENAME TABLE stg_publication_fixture_offline TO stg_sharity_ngo_profile_publication');
         }
+        check(json_decode(publicationCli('unpublish', [$b], ['revision' => 1, 'apply' => true]), true)['revision'] === 2,
+            'B could not withdraw its own publication.');
+        $revokedB = $get((string) $b, $slugB);
+        check($revokedB === $revokedA, 'B did not return the same no-store withdrawal contract.');
         if (getenv('SHARITY_NGO_ADMIN_PUBLICATION_EVIDENCE') === '1') {
-            echo 'PUBLIC_PROFILE_EVIDENCE ' . json_encode(compact('activeA', 'activeB', 'revokedA', 'unavailable'), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+            echo 'PUBLIC_PROFILE_EVIDENCE ' . json_encode(compact('activeA', 'activeB', 'revokedA', 'revokedB', 'unavailable'), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
         }
     } finally {
         proc_terminate($server);
