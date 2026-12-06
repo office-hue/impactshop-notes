@@ -10,10 +10,11 @@ if ($port === false || $port === 3306) {
 
 define('ABSPATH', __DIR__ . '/');
 define('DB_NAME', 'sharityh_ngo_stage');
+define('WP_CLI', PHP_SAPI === 'cli');
 
 class WP_REST_Request
 {
-    public function __construct(private array $data = [], private array $headers = [], private int $ngo = 0, private string $method = 'GET') {}
+    public function __construct(private array $data = [], private array $headers = [], private int|string $ngo = 0, private string $method = 'GET') {}
     public function get_query_params(): array { return $this->data; }
     public function get_body_params(): array { return $this->data; }
     public function get_json_params(): array { return $this->data; }
@@ -75,8 +76,29 @@ class ImpactShop_Sharity_Web_Session
 }
 
 function get_option(string $name, mixed $default = null): mixed { return $GLOBALS['options'][$name] ?? $default; }
-function add_action(...$ignored): void {}
+class WP_CLI
+{
+    public static array $commands = [];
+    public static function add_command(string $name, callable $command, array $metadata): void { self::$commands[$name] = $command; }
+    public static function error(string $message): void { throw new RuntimeException($message); }
+    public static function line(string $message): void { $GLOBALS['fixture_cli_result'] = $message; }
+    public static function success(string $message): void { self::line($message); }
+}
+
+class ImpactShop_NGO_Card_API
+{
+    public static function get_approved_slug_records(): array { return $GLOBALS['fixture_approved_slugs'] ?? []; }
+}
+
+function get_current_user_id(): int { return $GLOBALS['fixture_operator'] ?? 0; }
+function current_user_can(string $capability): bool { return $capability === 'manage_options' && ($GLOBALS['fixture_manage_options'] ?? false); }
+function add_action(string $name, callable $callback): void { $GLOBALS['fixture_hooks'][$name][] = $callback; }
 function add_filter(...$ignored): void {}
+function apply_filters(string $name, $value, ...$args) { return in_array($args[0] ?? null, $GLOBALS['fixture_hidden_slugs'] ?? [], true) ? false : $value; }
+function register_rest_route(string $namespace, string $route, array $definition): void
+{
+    $GLOBALS['fixture_routes'][$namespace . $route] = $definition;
+}
 function esc_attr(string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
 function impactshop_identity_owner_grant_table(): string { return 'stg_grants'; }
 function impactshop_identity_owner_current_valid_grant_hash(): ?string { return $GLOBALS['fixture_grant'] ?? null; }
@@ -89,6 +111,85 @@ function check(bool $valid, string $label): void
     if (!$valid) {
         throw new RuntimeException($label);
     }
+}
+
+function publicationCli(string $operation, array $args = [], array $options = []): string
+{
+    $GLOBALS['fixture_cli_result'] = '';
+    try {
+        WP_CLI::$commands['sharity ngo-admin profile-' . $operation]($args, $options);
+    } catch (RuntimeException $error) {
+        return $error->getMessage();
+    }
+    return $GLOBALS['fixture_cli_result'];
+}
+
+function assertSyntheticPublicProfileContract(callable $get, callable $check): array
+{
+    $a = '820235401';
+    $b = '820235402';
+    $slugA = 'ngo-profil-proba-a';
+    $slugB = 'ngo-profil-proba-b';
+    $expected = [
+        'ngo_id' => $a, 'slug' => $slugA, 'revision' => 1, 'introduction' => 'Teszt szöveg 100%',
+        'logo_url' => null, 'cover_url' => null, 'links' => ['https://example.invalid/a%20b'],
+    ];
+    $active = $get($a, $slugA);
+    $check($active['status'] === 200 && $active['headers']['cache-control'] === 'no-store'
+        && $active['body'] === $expected, 'A must contain exactly the seven published fields.');
+    foreach ([[$b, $slugB], [$a, $slugB], [$b, $slugA], ['999999999', $slugA], ['0' . $a, $slugA]] as [$id, $slug]) {
+        $response = $get($id, $slug);
+        $check($response['status'] === 404 && $response['headers']['cache-control'] === 'no-store'
+            && $response['body'] === ['ok' => false, 'error' => 'profile_not_found'], 'A non-published binding exposed data.');
+    }
+    return $active;
+}
+
+function assertPublishWaitsForWrite(mysqli $connection, string $sql, array $params, int $id, array $decision): void
+{
+    $connection->begin_transaction();
+    try {
+        $statement = $connection->prepare($sql);
+        check($statement->execute($params), 'Conflicting fixture write did not take its lock.');
+        $worker = proc_open([PHP_BINARY, __FILE__, '--publication-worker'], [['pipe', 'r'], ['pipe', 'w'], STDERR], $pipes);
+        check(is_resource($worker), 'Concurrent publication worker could not start.');
+        fwrite($pipes[0], json_encode([
+            'options' => $GLOBALS['options'], 'approved' => $GLOBALS['fixture_approved_slugs'], 'id' => $id, 'decision' => $decision,
+        ], JSON_THROW_ON_ERROR));
+        fclose($pipes[0]);
+        check(fgets($pipes[1]) === "ready\n", 'Concurrent publication worker was not ready.');
+        $read = [$pipes[1]];
+        $write = $except = [];
+        check(stream_select($read, $write, $except, 0, 300000) === 0, 'Approval finished before the concurrent write committed.');
+    } finally {
+        $connection->commit();
+    }
+    $result = trim(stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
+    check(proc_close($worker) === 0 && $result === 'publication_conflict', 'Approval accepted a revoked or outdated draft.');
+}
+
+/** @return array{resource, string} */
+function publicationHttpServer(): array
+{
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    check(is_resource($socket), 'Could not reserve a fixture-only HTTP address.');
+    $address = stream_socket_get_name($socket, false);
+    fclose($socket);
+    $server = proc_open([PHP_BINARY, '-S', $address, __FILE__],
+        [['file', '/dev/null', 'r'], ['file', '/dev/null', 'a'], ['file', '/dev/null', 'a']], $pipes);
+    check(is_resource($server), 'Fixture HTTP server could not start.');
+    for ($attempt = 0; $attempt < 50; $attempt++) {
+        $ready = @stream_socket_client('tcp://' . $address, $code, $error, 0.1);
+        if (is_resource($ready)) {
+            fclose($ready);
+            return [$server, 'http://' . $address . '/wp-json/sharity/v1/ngo-public-profile/'];
+        }
+        usleep(20000);
+    }
+    proc_terminate($server);
+    proc_close($server);
+    throw new RuntimeException('Fixture HTTP server did not become ready.');
 }
 
 function attempt(string $marker, string $origin, string $key, ?int $expires = null): array
@@ -104,6 +205,47 @@ function attempt(string $marker, string $origin, string $key, ?int $expires = nu
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $connection = new mysqli('127.0.0.1', 'root', 'isolated-donation-test-only', '', $port);
+if (PHP_SAPI === 'cli-server') {
+    $connection->select_db('sharityh_ngo_stage');
+    $wpdb = new PreviewFixtureWpdb($connection);
+    $GLOBALS['options'] = [
+        'siteurl' => SHARITY_NGO_PREVIEW_WP_ROOT, 'sharity_ngo_admin_profile_publication_enabled' => '1',
+        'sharity_ngo_admin_profile_publication_ngo_ids' => [820235401, 820235402],
+    ];
+    $GLOBALS['fixture_approved_slugs'] = ['ngo-profil-proba-a' => [], 'ngo-profil-proba-b' => []];
+    foreach ($GLOBALS['fixture_hooks']['rest_api_init'] as $register) {
+        $register();
+    }
+    $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+    foreach ($GLOBALS['fixture_routes'] as $route => $definition) {
+        if ($definition['methods'] === $_SERVER['REQUEST_METHOD'] && preg_match('~^/wp-json/' . $route . '$~D', $path, $match) === 1) {
+            $response = $definition['callback'](new WP_REST_Request($_GET, [], $match['ngo_id']));
+            http_response_code($response->get_status());
+            foreach ($response->headers as $name => $value) {
+                header($name . ': ' . $value);
+            }
+            header('Content-Type: application/json');
+            echo json_encode($response->get_data(), JSON_THROW_ON_ERROR);
+            return;
+        }
+    }
+    http_response_code(404);
+    return;
+}
+if (($argv[1] ?? '') === '--publication-worker') {
+    $connection->select_db('sharityh_ngo_stage');
+    $wpdb = new PreviewFixtureWpdb($connection);
+    $fixture = json_decode(stream_get_contents(STDIN), true, 16, JSON_THROW_ON_ERROR);
+    $GLOBALS['options'] = $fixture['options'];
+    $GLOBALS['fixture_approved_slugs'] = $fixture['approved'];
+    $GLOBALS['fixture_operator'] = 7;
+    $GLOBALS['fixture_manage_options'] = true;
+    echo "ready\n";
+    flush();
+    echo publicationCli('publish', [$fixture['id']], $fixture['decision']), "\n";
+    $connection->close();
+    exit;
+}
 if (($argv[1] ?? '') === '--profile-worker') {
     $connection->select_db('sharityh_ngo_stage');
     $wpdb = new PreviewFixtureWpdb($connection);
@@ -242,17 +384,21 @@ try {
     echo "NGO Preview handoff and atomic session exchange OK\n";
 
     $connection->set_charset('utf8mb4');
-    $connection->query('CREATE TABLE stg_sharity_ngo_catalog (sharity_ngo_id BIGINT UNSIGNED PRIMARY KEY, is_active TINYINT NOT NULL) ENGINE=InnoDB');
+    $connection->query('CREATE TABLE stg_sharity_ngo_catalog (
+        sharity_ngo_id BIGINT UNSIGNED PRIMARY KEY, is_active TINYINT NOT NULL, slug VARCHAR(191) NOT NULL UNIQUE
+    ) ENGINE=InnoDB');
     $connection->query('CREATE TABLE stg_sharity_ngo_representation (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         ngo_id BIGINT UNSIGNED NOT NULL, subject_ref CHAR(76) NOT NULL, open_slot TINYINT NULL, state VARCHAR(8) NOT NULL,
         UNIQUE KEY open_pair (ngo_id, subject_ref, open_slot)
     ) ENGINE=InnoDB');
     $connection->query('CREATE TABLE stg_sharity_ngo_profile_draft (
         ngo_id BIGINT UNSIGNED PRIMARY KEY, version BIGINT UNSIGNED NOT NULL, payload TEXT NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
-    $connection->query('INSERT INTO stg_sharity_ngo_catalog VALUES (71, 1), (72, 1), (73, 1)');
+    $connection->query("INSERT INTO stg_sharity_ngo_catalog VALUES (71, 1, 'draft-a'), (72, 1, 'draft-b'), (73, 1, 'draft-c')");
     $subjectA = ImpactShop_Sharity_Web_Session::subject_ref_for_pseudo($fakeA);
-    $connection->query($wpdb->prepare("INSERT INTO stg_sharity_ngo_representation VALUES (71, %s, 1, 'active'), (72, %s, 1, 'active'), (73, %s, 1, 'active')",
+    $connection->query($wpdb->prepare("INSERT INTO stg_sharity_ngo_representation (ngo_id, subject_ref, open_slot, state)
+        VALUES (71, %s, 1, 'active'), (72, %s, 1, 'active'), (73, %s, 1, 'active')",
         $subjectA, ImpactShop_Sharity_Web_Session::subject_ref_for_pseudo($fakeB), $subjectA));
     $profile = static fn (int $id, string $owner, ?array $input = null) => sharity_ngo_admin_profile_route(
         new WP_REST_Request($input ?? [], ['test-pseudo' => $owner], $id, $input === null ? 'GET' : 'POST')
@@ -303,6 +449,125 @@ try {
     unset($GLOBALS['options']['sharity_ngo_admin_preview_auth']);
     check($profile(72, $fakeB)->get_status() === 404, 'The draft route was exposed with staging auth disabled.');
     echo "NGO profile draft access, version and revocation OK\n";
+
+    $a = 820235401;
+    $b = 820235402;
+    $slugA = 'ngo-profil-proba-a';
+    $slugB = 'ngo-profil-proba-b';
+    $GLOBALS['options']['sharity_ngo_admin_preview_auth'] = ['origin' => $origin, 'key' => $key, 'owners' => [$fakeA, $fakeB], 'ngo_ids' => [$a, $b]];
+    $GLOBALS['options']['sharity_ngo_admin_profile_publication_ngo_ids'] = [$a, $b];
+    $GLOBALS['options']['sharity_ngo_admin_profile_publication_enabled'] = '1';
+    $GLOBALS['fixture_approved_slugs'] = [$slugA => [], $slugB => []];
+    $GLOBALS['fixture_operator'] = 7;
+    $GLOBALS['fixture_manage_options'] = true;
+    check(publicationCli('publication-schema', [], ['apply' => true]) === 'A staging profilközzétételi séma ellenőrizve.'
+        && publicationCli('publication-schema', [], ['apply' => true]) === 'A staging profilközzétételi séma ellenőrizve.', 'Additive publication schema is not repeatable.');
+    $statement = $connection->prepare('INSERT INTO stg_sharity_ngo_catalog VALUES (?, 1, ?), (?, 1, ?)');
+    $statement->execute([$a, $slugA, $b, $slugB]);
+    $statement = $connection->prepare("INSERT INTO stg_sharity_ngo_representation (ngo_id, subject_ref, open_slot, state)
+        VALUES (?, ?, 1, 'active'), (?, ?, 1, 'active')");
+    $statement->execute([$a, $subjectA, $b, ImpactShop_Sharity_Web_Session::subject_ref_for_pseudo($fakeB)]);
+    $submit = static fn (int $id, string $owner, int $version) => sharity_ngo_admin_publication_submit(
+        new WP_REST_Request(['version' => $version], ['test-pseudo' => $owner], $id, 'POST')
+    )->get_status();
+    $direct = static fn (int $id, string $slug) => sharity_ngo_admin_public_profile_route(new WP_REST_Request(['slug' => $slug], [], $id));
+    $draftA = ['introduction' => 'Teszt szöveg 100%', 'logo_url' => '', 'cover_url' => '', 'links' => ['https://example.invalid/a%20b']];
+    $draftB = ['introduction' => 'Második fiktív NGO', 'logo_url' => '', 'cover_url' => '', 'links' => []];
+    check($profile($a, $fakeA, ['version' => 0, 'draft' => $draftA])->get_status() === 200
+        && $profile($b, $fakeB, ['version' => 0, 'draft' => $draftB])->get_status() === 200, 'Fixture drafts did not save.');
+    check($submit($a, '', 1) === 401 && $submit($a, $fakeB, 1) === 403 && $submit($a, $fakeA, 2) === 409
+        && $submit($a, $fakeA, 1) === 200, 'The representative submission boundary is incorrect.');
+    check($direct($a, $slugA)->get_status() === 404, 'Pending approval was published.');
+    $review = static function (int $id): array {
+        $record = json_decode(publicationCli('review', [$id]), true, 16, JSON_THROW_ON_ERROR);
+        return array_intersect_key($record, array_flip(['slug', 'version', 'representation', 'revision'])) + ['apply' => true];
+    };
+    $decisionA = $review($a);
+    $GLOBALS['fixture_manage_options'] = false;
+    check(str_contains(publicationCli('publish', [$a], $decisionA), 'jogosult'), 'A non-operator could publish.');
+    $GLOBALS['fixture_manage_options'] = true;
+    check(str_contains(publicationCli('publish', [$a], array_diff_key($decisionA, ['apply' => true])), '--apply'), 'Publication accepted without --apply.');
+    check(publicationCli('publish', [$b], $decisionA) === 'publication_conflict', 'A decision was usable for another NGO.');
+    check(json_decode(publicationCli('publish', [$a], $decisionA), true)['revision'] === 1, 'A did not publish.');
+    check(publicationCli('publish', [$a], $decisionA) === 'publication_conflict', 'A reviewed decision was replayed.');
+
+    [$server, $http] = publicationHttpServer();
+    try {
+        $get = static function (string $id, string $slug) use ($http): array {
+            $context = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5]]);
+            $body = file_get_contents($http . rawurlencode($id) . '?' . http_build_query(['slug' => $slug]), false, $context);
+            check($body !== false, 'Local HTTP fixture returned no response.');
+            preg_match('/^HTTP\/\S+ (\d{3})/', $http_response_header[0], $status);
+            $headers = [];
+            foreach ($http_response_header as $line) {
+                if (str_contains($line, ':')) {
+                    [$name, $value] = explode(':', $line, 2);
+                    $headers[strtolower($name)] = trim($value);
+                }
+            }
+            return ['status' => (int) $status[1], 'headers' => ['cache-control' => $headers['cache-control'] ?? null],
+                'body' => json_decode($body, true, 16, JSON_THROW_ON_ERROR)];
+        };
+        $activeA = assertSyntheticPublicProfileContract($get, 'check');
+        check($submit($b, $fakeB, 1) === 200, 'B could not submit.');
+        $decisionB = $review($b);
+        assertPublishWaitsForWrite($connection,
+            "UPDATE stg_sharity_ngo_representation SET state='revoked', open_slot=NULL WHERE id = ?",
+            [$decisionB['representation']], $b, $decisionB);
+        check($get((string) $b, $slugB)['status'] === 404, 'A raced representation revocation published B.');
+        $statement = $connection->prepare("UPDATE stg_sharity_ngo_representation SET state='active', open_slot=1 WHERE id = ?");
+        $statement->execute([$decisionB['representation']]);
+        assertPublishWaitsForWrite($connection, 'UPDATE stg_sharity_ngo_profile_draft SET version=version+1 WHERE ngo_id = ?', [$b], $b, $decisionB);
+        check($submit($b, $fakeB, 2) === 200, 'B could not submit the latest draft.');
+        check(json_decode(publicationCli('publish', [$b], $review($b)), true)['revision'] === 1, 'B did not publish.');
+        $activeB = $get((string) $b, $slugB);
+        check($activeB['body']['introduction'] === $draftB['introduction'] && $get((string) $a, $slugB)['status'] === 404
+            && $get((string) $b, $slugA)['status'] === 404, 'Two active organisations were not isolated.');
+        $catalog = $connection->prepare('UPDATE stg_sharity_ngo_catalog SET slug = ?, is_active = ? WHERE sharity_ngo_id = ?');
+        $catalog->execute([$slugA, 0, $a]);
+        check($get((string) $a, $slugA)['status'] === 404, 'An inactive catalogue record exposed the profile.');
+        $catalog->execute(['ngo-profil-proba-moved', 1, $a]);
+        $GLOBALS['fixture_approved_slugs']['ngo-profil-proba-moved'] = [];
+        check($direct($a, $slugA)->get_status() === 404 && $direct($a, 'ngo-profil-proba-moved')->get_status() === 404,
+            'A publication silently followed a catalogue slug change.');
+        $catalog->execute([$slugA, 1, $a]);
+
+        $newA = ['version' => 1, 'draft' => array_replace($draftA, ['logo_url' => 'https://other.invalid/private.png'])];
+        check($profile($a, $fakeA, $newA)->get_status() === 200 && $submit($a, $fakeA, 2) === 200, 'A could not submit a replacement.');
+        $pendingA = $review($a);
+        check(publicationCli('publish', [$a], $pendingA) === 'profile_media_not_approved'
+            && $get((string) $a, $slugA) === $activeA, 'Unapproved media or a pending version replaced public A.');
+        $GLOBALS['fixture_hidden_slugs'] = [$slugA];
+        check($direct($a, $slugA)->get_status() === 404, 'Card eligibility was bypassed.');
+        unset($GLOBALS['fixture_hidden_slugs']);
+        unset($GLOBALS['options']['sharity_ngo_admin_profile_publication_enabled']);
+        check($direct($a, $slugA)->get_status() === 404, 'The publication switch did not close the reader.');
+        $GLOBALS['options']['sharity_ngo_admin_profile_publication_ngo_ids'] = [];
+        check(str_contains(publicationCli('unpublish', [$b], ['revision' => 1, 'apply' => true]), 'kijelölt'), 'Empty scope widened withdrawal access.');
+        $GLOBALS['options']['sharity_ngo_admin_profile_publication_ngo_ids'] = [$a, $b];
+        check(json_decode(publicationCli('unpublish', [$a], ['revision' => 1, 'apply' => true]), true)['revision'] === 2, 'Withdrawal while switched off failed.');
+        $GLOBALS['options']['sharity_ngo_admin_profile_publication_enabled'] = '1';
+        check(publicationCli('publish', [$a], $pendingA) === 'publication_conflict', 'Old approval resurrected withdrawn content.');
+        $revokedA = $get((string) $a, $slugA);
+        check($revokedA === ['status' => 404, 'headers' => ['cache-control' => 'no-store'], 'body' => ['ok' => false, 'error' => 'profile_not_found']]
+            && $get((string) $b, $slugB) === $activeB, 'Withdrawal was not isolated or used a cached response.');
+        check($profile($a, $fakeA)->get_data()['draft'] === $newA['draft'], 'Withdrawal mutated the private draft.');
+        $connection->query('RENAME TABLE stg_sharity_ngo_profile_publication TO stg_publication_fixture_offline');
+        try {
+            $unavailable = $get((string) $b, $slugB);
+            check($unavailable === ['status' => 503, 'headers' => ['cache-control' => 'no-store'],
+                'body' => ['ok' => false, 'error' => 'publication_unavailable']], 'Source failure was not fail-closed.');
+        } finally {
+            $connection->query('RENAME TABLE stg_publication_fixture_offline TO stg_sharity_ngo_profile_publication');
+        }
+        if (getenv('SHARITY_NGO_ADMIN_PUBLICATION_EVIDENCE') === '1') {
+            echo 'PUBLIC_PROFILE_EVIDENCE ' . json_encode(compact('activeA', 'activeB', 'revokedA', 'unavailable'), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+        }
+    } finally {
+        proc_terminate($server);
+        proc_close($server);
+    }
+    echo "NGO profile publication CLI, concurrency and two-NGO loopback HTTP contract OK\n";
 } finally {
     $connection->query('DROP DATABASE sharityh_ngo_stage');
     $connection->close();

@@ -1,3 +1,9 @@
+## 2026-12-06 — Civil Admin profilközzététel
+
+A WordPressben elkészült az elkülönített, verzióhoz kötött profil-jóváhagyás, visszavonás és szűk nyilvános GET. A működés helyi két-NGO próba céljára készült. A képek jóváhagyása a visszavonható és változatlan médiaforrás igazolásáig zárt. [Kiadási és visszaállítási szerződés](docs/sharity-ngo-admin-representation.md#staging-profilközzététel)
+
+Az izolált MySQL 9.5 próba két valódi adatbáziskapcsolaton ellenőrizte a képviselet-visszavonás és a párhuzamos mentés ütközését. A helyi HTTP-tesztszerver két fiktív NGO-val igazolta a 200, 404 és 503 `no-store` szerződést, a visszavonás elkülönítését és a korábbi profilpiszkozat működését.
+
 ## 2026-12-04 — Civil Admin profilpiszkozat
 
 A szervezeti bemutatkozás és HTTPS-hivatkozások privát, verziózott staging piszkozatot kapnak. A WordPress aktív képviseletet és két kijelölt fiktív NGO-t ellenőriz. A mentés nem publikál az NGO Cardra. [Staging séma és visszaállítás](docs/sharity-ngo-admin-representation.md#staging-profilpiszkozat)
