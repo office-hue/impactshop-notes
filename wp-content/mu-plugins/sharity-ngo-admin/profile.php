@@ -33,8 +33,8 @@ function sharity_ngo_admin_profile_fields($fields): ?array
     ];
 }
 
-// The authenticated subject and active catalogue ID are decided by WordPress for every access.
-function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Response
+/** @return array{int, string}|WP_REST_Response Verified staging NGO and authenticated owner subject. */
+function sharity_ngo_admin_profile_scope(WP_REST_Request $request)
 {
     $config = function_exists('sharity_ngo_preview_config') ? sharity_ngo_preview_config() : null;
     if ($config === null) {
@@ -52,12 +52,31 @@ function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Resp
     if ($ngoId === null) {
         return sharity_ngo_admin_error('invalid_ngo', 400);
     }
-    $ids = get_option('sharity_ngo_admin_preview_auth', [])['ngo_ids'] ?? null;
-    if (!is_array($ids) || !array_is_list($ids) || count($ids) !== 2 || !is_int($ids[0]) || !is_int($ids[1])
-        || $ids[0] < 1 || $ids[1] < 1 || $ids[0] === $ids[1] || !in_array($ngoId, $ids, true)) {
+    if (!in_array($ngoId, sharity_ngo_admin_profile_preview_ids(), true)) {
         return sharity_ngo_admin_error('profile_unavailable', 404);
     }
+    return [$ngoId, $subject];
+}
 
+function sharity_ngo_admin_profile_ids($ids): array
+{
+    return is_array($ids) && array_is_list($ids) && count($ids) === 2 && is_int($ids[0]) && is_int($ids[1])
+        && $ids[0] > 0 && $ids[1] > 0 && $ids[0] !== $ids[1] ? $ids : [];
+}
+
+function sharity_ngo_admin_profile_preview_ids(): array
+{
+    $settings = get_option('sharity_ngo_admin_preview_auth', []);
+    return is_array($settings) ? sharity_ngo_admin_profile_ids($settings['ngo_ids'] ?? null) : [];
+}
+
+function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Response
+{
+    $scope = sharity_ngo_admin_profile_scope($request);
+    if ($scope instanceof WP_REST_Response) {
+        return $scope;
+    }
+    [$ngoId, $subject] = $scope;
     $writing = $request->get_method() === 'POST';
     if ($writing) {
         $input = strlen($request->get_body()) <= 16000 ? $request->get_json_params() : null;

@@ -37,6 +37,25 @@ Staging kiadáskor a meglévő Bástya egyfájlos útján először a `sharity-n
 
 A védett érintett fájl `docs/bastion-guard-status.md`, amely az új modul meglévő kiadási útját rögzíti. A státuszbejegyzés rollbackje ennek a bejegyzésnek a visszavonása. A célzott staging smoke a két fiktív NGO belépését, saját piszkozatmentését, elavult verzióját, visszavonását és az OFF állapotot ellenőrzi. Az új tábla és a két fájl a meglévő képviseleti és Bástya útvonalakat használja. Az éles katalógus és a fizetés kívül esik a kiadási célon.
 
+## Staging profilközzététel
+
+A profilmentéstől elkülönülő `POST /wp-json/sharity/v1/ngo-admin/profile/<ngo_id>/submit` a mentett pozitív `version` értéket várja. Meglévő Preview munkamenet, aktív képviseleti sor és egyező két-NGO határ kell. Az operátor a dedikált staging site-on, jogosult `--user` mellett olvassa és rögzíti a pontos döntést.
+
+```text
+wp sharity ngo-admin profile-publication-schema --apply
+wp --user=<operator> sharity ngo-admin profile-review <ngo-id>
+wp --user=<operator> sharity ngo-admin profile-publish <ngo-id> --slug=<slug> --version=<version> --representation=<representation> --revision=<revision> --apply
+wp --user=<operator> sharity ngo-admin profile-unpublish <ngo-id> --revision=<revision> --apply
+```
+
+A `sharity_ngo_admin_profile_publication_ngo_ids` kizárólag két különböző pozitív staging NGO egész azonosítóját tárolja. A külön `sharity_ngo_admin_profile_publication_enabled` alapállapota OFF. Az OFF kikapcsolja az olvasást és a jóváhagyást. A tételes operátori visszavonás OFF állapotban is működik a megőrzött engedélylistán, hiányos lista mellett zár. Az engedélylista csak a próbaadatok visszavonását követően távolítható el.
+
+A `GET /wp-json/sharity/v1/ngo-public-profile/<ngo_id>?slug=<slug>` sikeres válasza hét mezőből áll: string `ngo_id`, `slug`, pozitív egész `revision`, szöveges vagy null `introduction`, `logo_url`, `cover_url` és legfeljebb három HTTPS-címet tartalmazó `links`. A két képmező ebben a körben mindig null. Képcímet tartalmazó piszkozat jóváhagyása `profile_media_not_approved`, amíg a jóváhagyott médiaváltozat változatlansága és visszavonhatósága nincs igazolva. A 404 az aktív vetület hiánya vagy eltérő kötés, a 503 forráshiba. Valamennyi modulválasz `Cache-Control: no-store`. A GET a külön publikációs rekordot és az aktív, jóváhagyott slughoz tartozó katalógusazonosságot olvassa.
+
+Az érintett védett dokumentum a `docs/bastion-guard-status.md`. A bejegyzés csak a Bástya meglévő kiadási útját dokumentálja. A helyi forrás az új `profile-publication.php`, a saját `profile.php` és a betöltő. Kiadáskor az új modul kerül fel először, majd a profilfájl és a betöltő. A rollback előtt a publikációs kapcsoló OFF, a betöltő áll vissza először, és az új tábla megmarad. A fájlonkénti kiinduló hash, mentés, release ID és az új hash külön visszaolvasandó. A két NGO-s staging smoke a privát és függő állapot láthatatlanságát, a külön képviseleteket, az aktív JSON/kártya/iframe egyezését és az azonos URL-en olvasott visszavonást ellenőrzi. A szűk kézi UI próba a két fiktív NGO profilját, a modern embedet és a legacy kártya változatlan elérhetőségét fedi le.
+
+A helyi belépő a `tests/sharity-ngo-admin-preview-mysql.test.php` dedikált loopback MySQL/MariaDB-példányon. A `SHARITY_NGO_ADMIN_PUBLICATION_EVIDENCE=1` csak előre rögzített, fiktív HTTP-bizonyítékot ad ki a helyi REST-tesztkiszolgálóból. A staging WordPress HTTP- és védett Card Preview próbája külön művelet.
+
 A Bástya meglévő egyfájlos kiadásán a scope kizárólag a három új PHP-fájl. Kiadás előtt a célfájlokra külön előállapot és mentési terv szükséges. Visszaállításkor először az opciót kell kikapcsolni, majd a pontos saját release ID és kiadott hash alapján kezelni a fájlvisszaállítást. A képviseleti döntések és visszavonások megőrzendők.
 
 Helyi próba `php tests/sharity-ngo-admin-representation.test.php`. Az izolált MySQL/MariaDB próba `SHARITY_NGO_ADMIN_TEST_PORT=<izolált port> php tests/sharity-ngo-admin-representation-mysql.test.php`. A második próba a repo helyi MySQL-fixture hozzáférését használja, és kizárólag a saját véletlenszerű nevű adatbázisában hoz létre adatot. 2026. december 2-án a próba elkülönített, loopbackre kötött MySQL Community Server 8.4.11 példányon sikeres volt. Ellenőrizte a séma ismételt alkalmazását, a hiányos egyedi index elutasítását, az ismételt kérelmet, a másik képviselő és NGO kizárását, az inaktív szervezet elutasítását, a döntések megőrzését és a visszavonás utáni új kérelmet. A Bástya éles telepítési visszaolvasása és a belépett staging próba külön követendő.

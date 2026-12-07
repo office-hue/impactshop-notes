@@ -1,3 +1,7 @@
+## 2026-12-06 — Civil Admin profilközzététel, helyi forrás
+
+A dedikált staging publikációs modul a Bástya meglévő exact-file útját használja. Az új `profile-publication.php` megelőzi a `profile.php` és a betöltő kiadását. A modul alapállapota OFF, a közzétett vetület elkülönített táblába kerül. Rollbackkor kapcsoló OFF, majd a betöltő áll vissza először. A táblát meg kell őrizni. A staging kiadás, a kapcsolók és az API/kártya/iframe smoke eredménye itt még nyitott. [Pontos scope és ellenőrzés](sharity-ngo-admin-representation.md#staging-profilközzététel)
+
 ## 2026-12-04 — Civil Admin staging profilpiszkozat
 
 A staging próbához az új `wp-content/mu-plugins/sharity-ngo-admin/profile.php` a meglévő Bástya egyfájlos útjára kerül. Az első kiadás az új fájlnál hiányt, a betöltőnél a visszaolvasott előző hash-t várja. Visszaállításkor a betöltő kerül vissza előbb. A verziózott piszkozat tábla visszaállításkor megmarad. A kiadott állapotot a release ID, a fájlhash és az OFF HTTPS-visszaolvasás igazolja a tényleges staging művelet után.

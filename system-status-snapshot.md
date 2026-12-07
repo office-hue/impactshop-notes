@@ -1,3 +1,7 @@
+## 2026-12-06 — Civil Admin publikálási forrás
+
+Helyi forrásjelölt két fiktív NGO pontos piszkozatverziójának jóváhagyásához és revízióhoz kötött visszavonásához. Az új, alapból OFF publikációs forrást Bástya staging kiadás és Card Preview átvétel követheti külön felhatalmazással. [Publikációs szerződés](docs/sharity-ngo-admin-representation.md#staging-profilközzététel)
+
 ## 2026-12-04 — Civil Admin profilpiszkozat
 
 Forrásváltozás a staging Preview két fiktív szervezetének privát piszkozatmentéséhez. A hozzá tartozó séma, Bástya fájlkiadás és belépett staging próba külön követendő. [Staging profilpiszkozat](docs/sharity-ngo-admin-representation.md#staging-profilpiszkozat)
