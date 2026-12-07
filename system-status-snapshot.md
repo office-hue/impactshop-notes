@@ -1,3 +1,7 @@
+## 2026-12-07 — Civil Admin privát ügyiktatási forrás
+
+Az első ügytár-csomag forrása a #323 PR-ben van. Az izolált MySQL 9.5 próba két fiktív NGO-val igazolta a saját ügyhöz és melléklethez való hozzáférést, az ismételt iktatást, a visszavonást és a félbeszakadt feltöltés helyreállítását. A meglévő képviseleti és Preview-próbák is sikeresek. A funkció alapból zárt. A Bástya-kiadás, a valós tárhely és a kézbesítési folyamat ellenőrzése függő. [Ügyiktatási szerződés és visszazárás](docs/sharity-ngo-admin-representation.md#privát-szakértői-ügyiktatás)
+
 ## 2026-12-06 — Civil Admin publikálási forrás
 
 Helyi forrásjelölt két fiktív NGO pontos piszkozatverziójának jóváhagyásához és revízióhoz kötött visszavonásához. Az új, alapból OFF publikációs forrást Bástya staging kiadás és Card Preview átvétel követheti külön felhatalmazással. [Publikációs szerződés](docs/sharity-ngo-admin-representation.md#staging-profilközzététel)
