@@ -1,3 +1,7 @@
+## 2026-12-07 — Civil Admin döntés és kézbesítés
+
+A WordPress a jóváhagyott verziót adja át a portálra. Az egyetlen NGO-értesítés a képviselethez és a címzett verziójához kötött. Bizonytalan levélfeladás után a portálos válasz megmarad, a levélállapot kézi egyeztetést igényel. [Átadási szerződés](docs/sharity-ngo-admin-representation.md#szakértői-döntés-és-portálos-átadás)
+
 ## 2026-12-07 — Civil Admin privát ügyiktatás
 
 Az új WordPress-ügytár az igazolt NGO-képviselethez köt kérdést, mellékletet és egyszeri iktatási időpontot. Az alapállapot kikapcsolt. A kiadási, emberi döntési és értesítési lépések következő munkacsomaghoz tartoznak. [Ügyiktatási szerződés és visszazárás](docs/sharity-ngo-admin-representation.md#privát-szakértői-ügyiktatás)

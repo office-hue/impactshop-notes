@@ -1,3 +1,7 @@
+## 2026-12-07 — Civil Admin döntési és kézbesítési forrás
+
+A WordPress a szakmailag ellenőrzött tervezetet verzióhoz, az operátori döntést a pontos tartalomhoz és friss hitelesítéshez köti. A jóváhagyott válasz és az egyszeri NGO-értesítés közös adatbázis-tranzakcióból válik elérhetővé. A döntés és a levélfeladás alapból zárt. Az éles hitelesítés és kézbesítés átvétele függő. [Döntési és kézbesítési szerződés](docs/sharity-ngo-admin-representation.md#szakértői-döntés-és-portálos-átadás)
+
 ## 2026-12-07 — Civil Admin privát ügyiktatási forrás
 
 Az első ügytár-csomag forrása a #323 PR-ben van. Az izolált MySQL 9.5 próba két fiktív NGO-val igazolta a saját ügyhöz és melléklethez való hozzáférést, az ismételt iktatást, a visszavonást és a félbeszakadt feltöltés helyreállítását. A meglévő képviseleti és Preview-próbák is sikeresek. A funkció alapból zárt. A Bástya-kiadás, a valós tárhely és a kézbesítési folyamat ellenőrzése függő. [Ügyiktatási szerződés és visszazárás](docs/sharity-ngo-admin-representation.md#privát-szakértői-ügyiktatás)

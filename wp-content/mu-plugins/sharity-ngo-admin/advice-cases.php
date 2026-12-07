@@ -14,10 +14,19 @@ final class Sharity_NGO_Advice_Download extends WP_REST_Response
 
 function sharity_ngo_admin_advice_config(): ?array
 {
-    $config = get_option('sharity_ngo_admin_advice', []);
+    return sharity_ngo_admin_advice_normalize_config(
+        get_option('sharity_ngo_admin_advice', []), get_option('sharity_ngo_admin_representation_enabled')
+    );
+}
+
+function sharity_ngo_admin_advice_normalize_config(mixed $config, mixed $representationMode): ?array
+{
+    if (!is_array($config)) {
+        return null;
+    }
     $mode = $config['mode'] ?? null;
     $pairs = $config['participants'] ?? null;
-    if (!in_array(get_option('sharity_ngo_admin_representation_enabled'), ['1', 'pilot'], true)
+    if (!in_array($representationMode, ['1', 'pilot'], true)
         || $mode !== 'intake'
         || !is_array($pairs) || !array_is_list($pairs) || count($pairs) !== 2) {
         return null;
@@ -214,7 +223,9 @@ function sharity_ngo_admin_advice_route(WP_REST_Request $request, string $operat
                     'ok' => true, 'case_id' => $case['id'], 'state' => $case['state'], 'category' => $case['category'],
                     'question' => $case['question'], 'submitted_at' => $case['submitted_at'],
                     'attachments' => sharity_ngo_admin_advice_files($db, $case['id']),
-                ]),
+                ] + ($case['state'] === 'delivered'
+                    ? ['answer' => sharity_ngo_admin_advice_delivered_answer($db, $case['id'])]
+                    : [])),
             };
         });
     } catch (Throwable $failure) {
