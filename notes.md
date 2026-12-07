@@ -1,3 +1,7 @@
+## 2026-12-07 — Civil Admin privát ügyiktatás
+
+Az új WordPress-ügytár az igazolt NGO-képviselethez köt kérdést, mellékletet és egyszeri iktatási időpontot. Az alapállapot kikapcsolt. A kiadási, emberi döntési és értesítési lépések következő munkacsomaghoz tartoznak. [Ügyiktatási szerződés és visszazárás](docs/sharity-ngo-admin-representation.md#privát-szakértői-ügyiktatás)
+
 ## 2026-12-06 — Civil Admin profilközzététel
 
 A WordPressben elkészült az elkülönített, verzióhoz kötött profil-jóváhagyás, visszavonás és szűk nyilvános GET. A működés helyi két-NGO próba céljára készült. A képek jóváhagyása a visszavonható és változatlan médiaforrás igazolásáig zárt. [Kiadási és visszaállítási szerződés](docs/sharity-ngo-admin-representation.md#staging-profilközzététel)

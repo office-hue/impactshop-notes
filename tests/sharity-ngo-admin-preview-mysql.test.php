@@ -218,7 +218,8 @@ if (PHP_SAPI === 'cli-server') {
     }
     $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
     foreach ($GLOBALS['fixture_routes'] as $route => $definition) {
-        if ($definition['methods'] === $_SERVER['REQUEST_METHOD'] && preg_match('~^/wp-json/' . $route . '$~D', $path, $match) === 1) {
+        if (preg_match('~^/wp-json/' . $route . '$~D', $path, $match) === 1
+            && ($definition['methods'] ?? null) === $_SERVER['REQUEST_METHOD']) {
             $response = $definition['callback'](new WP_REST_Request($_GET, [], $match['ngo_id']));
             http_response_code($response->get_status());
             foreach ($response->headers as $name => $value) {
