@@ -19,6 +19,11 @@ if (is_readable($sharity_ngo_admin_dir . 'representation-store.php')
         require_once $sharity_ngo_admin_dir . 'advice-store.php';
         require_once $sharity_ngo_admin_dir . 'advice-files.php';
         require_once $sharity_ngo_admin_dir . 'advice-cases.php';
+        if (is_readable($sharity_ngo_admin_dir . 'advice-review.php')
+            && is_readable($sharity_ngo_admin_dir . 'advice-jobs.php')) {
+            require_once $sharity_ngo_admin_dir . 'advice-review.php';
+            require_once $sharity_ngo_admin_dir . 'advice-jobs.php';
+        }
     }
     if (is_readable($sharity_ngo_admin_dir . 'profile.php')) {
         require_once $sharity_ngo_admin_dir . 'profile.php';

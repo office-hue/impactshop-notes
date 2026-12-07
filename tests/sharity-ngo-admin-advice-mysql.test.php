@@ -47,7 +47,8 @@ class ImpactShop_Sharity_Web_Session
     {
         global $wpdb;
         check($forUpdate, 'Grant checked without locking.');
-        return $wpdb->dbh->execute_query('SELECT grant_hash FROM fixture_grants WHERE grant_hash = ? AND pseudo = ? AND active = 1 FOR UPDATE',
+        return $wpdb->dbh->execute_query("SELECT grant_hash FROM fixture_grants WHERE grant_hash = ? AND pseudo = ?
+            AND state = 'active' AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP() FOR UPDATE",
             [$grant, $pseudoId])->num_rows === 1;
     }
 }
@@ -61,6 +62,36 @@ function add_action(string $name, callable $action): void { $GLOBALS['actions'][
 function add_filter(string $name, callable $filter): void { $GLOBALS['filters'][$name][] = $filter; }
 function register_rest_route(string $namespace, string $route, array $handlers): void { $GLOBALS['routes'][$route] = $handlers; }
 function impactshop_identity_owner_grant_table(): string { return 'fixture_grants'; }
+function impactshop_identity_grant_storage_ready(): bool
+{
+    if (isset($GLOBALS['before_delivery_transaction'])) {
+        ($GLOBALS['before_delivery_transaction'])();
+    }
+    return true;
+}
+function save_fixture_option(string $name, mixed $value): void
+{
+    $GLOBALS['options'][$name] = $value;
+    $serialized = is_array($value) ? serialize($value) : $value;
+    $GLOBALS['wpdb']->dbh->execute_query('REPLACE INTO fixture_options VALUES (?, ?)', [$name, $serialized]);
+}
+function get_current_user_id(): int { return $GLOBALS['operator'] ?? 0; }
+function current_user_can(string $capability): bool { return $capability === 'sharity_ngo_advice_decide' && ($GLOBALS['has_advice_cap'] ?? false); }
+function wp_get_session_token(): string { return $GLOBALS['operator_session'] ?? ''; }
+function apply_filters(string $filter, mixed $default, mixed ...$unused): mixed
+{
+    return $filter === 'sharity_ngo_advice_recent_auth' ? ($GLOBALS['auth_proof'] ?? $default) : $default;
+}
+function wp_verify_nonce(string $nonce, string $action): bool
+{
+    return hash_equals(hash('sha256', wp_get_session_token() . $action), $nonce);
+}
+
+function decision_token(string $caseId, array $review, string $decision): string
+{
+    return hash('sha256', wp_get_session_token()
+        . sharity_ngo_admin_advice_decision_nonce($caseId, $review['revision'], $review['digest'], $decision));
+}
 
 require ABSPATH . 'wp-content/mu-plugins/sharity-ngo-admin.php';
 
@@ -101,19 +132,21 @@ $schema = 'ngo_advice_test_' . bin2hex(random_bytes(6));
 $db->query("CREATE DATABASE {$schema}");
 try {
     $db->select_db($schema);
-    $wpdb = (object) ['dbh' => $db, 'prefix' => 'fixture_'];
+    $wpdb = (object) ['dbh' => $db, 'prefix' => 'fixture_', 'options' => 'fixture_options'];
     $db->query("CREATE TABLE fixture_sharity_ngo_catalog (sharity_ngo_id bigint unsigned PRIMARY KEY, is_active tinyint NOT NULL) ENGINE=InnoDB");
     $db->query("CREATE TABLE fixture_sharity_ngo_representation (
         id bigint unsigned PRIMARY KEY, ngo_id bigint unsigned NOT NULL, subject_ref char(76) NOT NULL,
         state varchar(8) NOT NULL, open_slot tinyint NULL
     ) ENGINE=InnoDB");
-    $db->query("CREATE TABLE fixture_grants (grant_hash char(64) PRIMARY KEY, pseudo varchar(32) NOT NULL, active tinyint NOT NULL) ENGINE=InnoDB");
+    $db->query("CREATE TABLE fixture_grants (grant_hash char(64) PRIMARY KEY, pseudo varchar(32) NOT NULL,
+        state varchar(10) NOT NULL, revoked_at datetime NULL, expires_at datetime NOT NULL) ENGINE=InnoDB");
+    $db->query("CREATE TABLE fixture_options (option_name varchar(191) PRIMARY KEY, option_value longtext NOT NULL) ENGINE=InnoDB");
     $db->query("INSERT INTO fixture_sharity_ngo_catalog VALUES (42,1),(99,1)");
     foreach (['a' => [42, 101], 'b' => [99, 202]] as $actor => [$ngo, $representation]) {
         $subject = 'hmac-sha256:' . str_repeat($actor, 64);
         $grant = str_repeat($actor, 64);
         $db->execute_query("INSERT INTO fixture_sharity_ngo_representation VALUES (?, ?, ?, 'active', 1)", [$representation, $ngo, $subject]);
-        $db->execute_query('INSERT INTO fixture_grants VALUES (?, ?, 1)', [$grant, $actor]);
+        $db->execute_query("INSERT INTO fixture_grants VALUES (?, ?, 'active', NULL, UTC_TIMESTAMP() + INTERVAL 1 DAY)", [$grant, $actor]);
         ImpactShop_Sharity_Web_Session::$sessions[$actor] = ['pseudo_id' => $actor, 'subject_ref' => $subject, 'owner_grant_hash' => $grant];
     }
     foreach ($actions['rest_api_init'] as $register) {
@@ -122,10 +155,10 @@ try {
     sharity_ngo_admin_advice_schema_apply();
     sharity_ngo_admin_advice_schema_apply();
     expect_status(call_advice('GET', '', 'a'), 404, 'Off by default');
-    $options['sharity_ngo_admin_representation_enabled'] = 'pilot';
-    $options['sharity_ngo_admin_advice'] = ['mode' => 'synthetic_read_only', 'participants' => [[42, 101], [99, 202]]];
+    save_fixture_option('sharity_ngo_admin_representation_enabled', 'pilot');
+    save_fixture_option('sharity_ngo_admin_advice', ['mode' => 'synthetic_read_only', 'participants' => [[42, 101], [99, 202]]]);
     expect_status(call_advice('GET', '', 'a'), 404, 'Reserved mode remains closed');
-    $options['sharity_ngo_admin_advice']['mode'] = 'intake';
+    save_fixture_option('sharity_ngo_admin_advice', ['mode' => 'intake', 'participants' => [[42, 101], [99, 202]]]);
     check(sharity_ngo_admin_subject(new WP_REST_Request('GET', [], ['authorization' => 'a'], ''))->get_status() === 503,
         'Pilot enabled the legacy route.');
     expect_status(call_advice('GET', '', 'missing'), 401, 'No authenticated session');
@@ -178,16 +211,119 @@ try {
     check(expect_status(call_advice('GET', $bPath, 'b'), 200, 'B own draft')->data['question'] === null, 'A question leaked to B.');
     check(count(expect_status(call_advice('GET', $path, 'a'), 200, 'A list')->data['cases']) === 1, 'Wrong list scope.');
 
+    sharity_ngo_admin_advice_delivery_schema_apply();
+    sharity_ngo_admin_advice_delivery_schema_apply();
+    save_fixture_option('sharity_ngo_admin_advice_operator', '17');
+    $operator = 17;
+    $has_advice_cap = true;
+    $operator_session = 'synthetic-operator-session';
+    $auth_proof = ['user_id' => 17, 'strong' => true, 'session_hash' => hash('sha256', $operator_session), 'auth_time' => time()];
+    $contacts = [
+        101 => ['email' => 'ngo-a@example.org', 'version' => 1, 'verified_by' => 17, 'verified_at' => time()],
+        202 => ['email' => 'ngo-b@example.org', 'version' => 1, 'verified_by' => 17, 'verified_at' => time()],
+    ];
+    $db->execute_query("INSERT INTO fixture_options VALUES ('sharity_ngo_admin_advice_contacts', ?)", [serialize($contacts)]);
+    $draft = ['answer' => 'Első, belső választervezet', 'sources' => [['title' => 'Fiktív forrás', 'url' => 'https://example.org/a']],
+        'recommendation' => ['decision' => 'revise', 'reason' => 'Belső JARVIS megjegyzés']];
+    check(sharity_ngo_admin_advice_record_review($aId, 0, $draft)['status'] === 'disabled', 'Review enabled by default.');
+    save_fixture_option('sharity_ngo_admin_advice_review_enabled', '1');
+    $invalid = array_replace($draft, ['sources' => [['title' => 'Forrás', 'url' => 'https://127.0.0.1/']]]);
+    check(sharity_ngo_admin_advice_record_review($aId, 0, $invalid)['status'] === 'invalid', 'Invalid source accepted.');
+    $first = sharity_ngo_admin_advice_record_review($aId, 0, $draft);
+    check($first['status'] === 'recorded' && $first === sharity_ngo_admin_advice_record_review($aId, 0, $draft), 'Duplicate review version.');
+    $decide = static fn(string $id, array $version, string $decision) => sharity_ngo_admin_advice_decide(
+        $id, $version['revision'], $version['digest'], $decision, decision_token($id, $version, $decision)
+    );
+    $operator = 18;
+    check($decide($aId, $first, 'approve') === 'forbidden', 'Different operator accepted.');
+    $operator = 17;
+    $has_advice_cap = false;
+    check($decide($aId, $first, 'approve') === 'forbidden', 'Operator without capability accepted.');
+    $has_advice_cap = true;
+    $auth_proof['auth_time'] = time() - 301;
+    check($decide($aId, $first, 'approve') === 'forbidden', 'Stale strong authentication accepted.');
+    $auth_proof['auth_time'] = time();
+    $operator_session = 'another-synthetic-session';
+    check($decide($aId, $first, 'approve') === 'forbidden', 'Proof from another session accepted.');
+    $operator_session = 'synthetic-operator-session';
+    check(sharity_ngo_admin_advice_decide($aId, 1, $first['digest'], 'approve', decision_token($aId, $first, 'revise')) === 'forbidden',
+        'Nonce for another action accepted.');
+    $before_delivery_transaction = static function () use (&$auth_proof): void {
+        $auth_proof['auth_time'] = time() - 301;
+    };
+    check($decide($aId, $first, 'approve') === 'forbidden', 'Authentication expired before writing decision.');
+    unset($before_delivery_transaction);
+    $auth_proof['auth_time'] = time();
+    $before_delivery_transaction = static function () use ($db): void {
+        $db->query("UPDATE fixture_options SET option_value = '18' WHERE option_name = 'sharity_ngo_admin_advice_operator'");
+    };
+    check($decide($aId, $first, 'approve') === 'forbidden', 'Replaced operator still authorized by cached option.');
+    unset($before_delivery_transaction);
+    save_fixture_option('sharity_ngo_admin_advice_operator', '17');
+    check($decide($aId, $first, 'revise') === 'rework', 'First answer could not be returned.');
+    check(sharity_ngo_admin_advice_publish($aId, 1, $first['digest'])['status'] === 'conflict', 'Returned answer was released.');
+    check(!isset(expect_status(call_advice('GET', $aPath, 'a'), 200, 'Returned case')->data['answer']), 'Returned answer exposed.');
+
+    $approved = array_replace($draft, ['answer' => 'Jóváhagyott A-válasz', 'recommendation' => ['decision' => 'accept', 'reason' => 'Belső elfogadási javaslat']]);
+    $second = sharity_ngo_admin_advice_record_review($aId, 1, $approved);
+    check($second['revision'] === 2 && $decide($aId, $first, 'approve') === 'conflict', 'Stale revision accepted.');
+    check($decide($aId, $second, 'approve') === 'approved' && $decide($aId, $second, 'approve') === 'conflict', 'Approval replay changed state.');
+    check(sharity_ngo_admin_advice_decision_readback($aId) === ['status' => 'approved', 'revision' => 2, 'digest' => $second['digest']],
+        'Persisted approval readback was wrong or included private material.');
+    check(!isset(expect_status(call_advice('GET', $aPath, 'a'), 200, 'Approved before delivery')->data['answer']), 'Approval exposed an undelivered answer.');
+    check(sharity_ngo_admin_advice_publish($aId, 2, $first['digest'])['status'] === 'conflict', 'Wrong digest published.');
+    check(sharity_ngo_admin_advice_publish($aId, 2, $second['digest'])['status'] === 'delivered', 'Approved version not delivered.');
+    check(sharity_ngo_admin_advice_publish($aId, 2, $second['digest'])['status'] === 'delivered', 'Release readback was not idempotent.');
+    $answer = expect_status(call_advice('GET', $aPath, 'a'), 200, 'A delivered answer')->data['answer'];
+    check($answer['text'] === $approved['answer'] && $answer['sources'] === $approved['sources']
+        && !array_key_exists('recommendation', $answer), 'Wrong answer or private recommendation exposed.');
+    expect_status(call_advice('GET', '/99/cases/' . $aId, 'b'), 404, 'B cannot see A delivered answer');
+
+    $sent = [];
+    $transport = static function (...$mail) use (&$sent): bool {
+        $sent[] = $mail;
+        throw new RuntimeException('Fiktív levélkapcsolat megszakadt a feladásnál.');
+    };
+    check(sharity_ngo_admin_advice_send_notice($aId, $transport) === 'disabled', 'Mail enabled by default.');
+    save_fixture_option('sharity_ngo_admin_advice_mail_enabled', '1');
+    check(sharity_ngo_admin_advice_send_notice($aId, $transport) === 'ambiguous'
+        && sharity_ngo_admin_advice_send_notice($aId, $transport) === 'ambiguous' && count($sent) === 1, 'Transport ambiguity caused repeat.');
+    check($sent[0][0] === 'ngo-a@example.org' && !str_contains($sent[0][2], $approved['answer'])
+        && !str_contains($sent[0][2], $aId), 'Notice leaked the answer or case identifier.');
+    check(expect_status(call_advice('GET', $aPath, 'a'), 200, 'A answer remains after mail ambiguity')->data['answer'] === $answer, 'Mail reset portal delivery.');
+
+    $otherKey = ['idempotency-key' => 'synthetic-key-0002'];
+    $bDelivered = expect_status(call_advice('POST', '/99/cases', 'b', '', $otherKey), 201, 'B second case')->data['case_id'];
+    expect_status(call_advice('POST', '/99/cases/' . $bDelivered . '/submit', 'b',
+        json_encode(['category' => 'marketing', 'question' => 'Fiktív B ügy', 'attachments' => []])), 200, 'Submit B');
+    $bReview = sharity_ngo_admin_advice_record_review($bDelivered, 0, array_replace($approved, ['answer' => 'B jóváhagyott válasz']));
+    check($decide($bDelivered, $bReview, 'approve') === 'approved'
+        && sharity_ngo_admin_advice_publish($bDelivered, 1, $bReview['digest'])['status'] === 'delivered', 'B answer not delivered.');
+    $transactions = 0;
+    $before_delivery_transaction = static function () use (&$transactions, &$contacts): void {
+        if (++$transactions === 2) {
+            $contacts[202]['email'] = 'ngo-b-new@example.org';
+            $contacts[202]['version']++;
+            save_fixture_option('sharity_ngo_admin_advice_contacts', $contacts);
+        }
+    };
+    check(sharity_ngo_admin_advice_send_notice($bDelivered, $transport) === 'suppressed' && count($sent) === 1, 'Changed contact still received a notice.');
+    unset($before_delivery_transaction);
+    check($transactions === 2, 'The fixture did not reach the post-claim verification.');
+    $outboxCount = $db->query('SELECT COUNT(*) FROM fixture_sharity_ngo_advice_outbox')->fetch_row()[0];
+    check((int) $outboxCount === 2, 'Multiple delivery intents for a single answer.');
+
     $db->query("UPDATE fixture_sharity_ngo_representation SET state='revoked', open_slot=NULL WHERE id=101");
     expect_status(call_advice('GET', $filePath, 'a'), 404, 'Revoked representative');
     $db->execute_query("INSERT INTO fixture_sharity_ngo_representation VALUES (303,42,?,'active',1)",
         [ImpactShop_Sharity_Web_Session::$sessions['a']['subject_ref']]);
-    $options['sharity_ngo_admin_advice']['participants'][0] = [42, 303];
+    save_fixture_option('sharity_ngo_admin_advice', ['mode' => 'intake', 'participants' => [[42, 303], [99, 202]]]);
     expect_status(call_advice('GET', $filePath, 'a'), 404, 'Regrant cannot bring back old file');
     expect_status(call_advice('GET', $bPath, 'b'), 200, 'B unaffected by A revocation');
-    $db->query("UPDATE fixture_grants SET active=0 WHERE pseudo='b'");
+    $db->query("UPDATE fixture_grants SET state='revoked', revoked_at=UTC_TIMESTAMP() WHERE pseudo='b'");
     expect_status(call_advice('GET', $bPath, 'b'), 403, 'Owner grant revoked');
-    $db->query("UPDATE fixture_grants SET active=1 WHERE pseudo='b'");
+    check(sharity_ngo_admin_advice_send_notice($bDelivered, $transport) === 'not_found' && count($sent) === 1, 'Revoked owner reached transport.');
+    $db->query("UPDATE fixture_grants SET state='active', revoked_at=NULL WHERE pseudo='b'");
 
     $bDiskPath = sharity_ngo_admin_advice_file_path(SHARITY_NGO_ADVICE_FILE_ROOT, $bId, 2);
     file_put_contents($bDiskPath . '.partial', 'abandoned temp bytes');
@@ -199,7 +335,7 @@ try {
     check(sharity_ngo_admin_advice_purge_drafts() === 0, 'Draft cleanup was not idempotent.');
     check(expect_status(call_advice('POST', '/99/cases', 'b', '', $key), 201, 'Reuse key after cleanup')->data['case_id'] !== $bId,
         'Expired case was restored.');
-    echo "NGO advice MySQL intake OK (two NGOs, duplicate receipts, attachments, revocation, cleanup)\n";
+    echo "NGO advice MySQL intake, review and delivery OK (two NGOs, exact revisions, revocation and no mail replay)\n";
 } finally {
     $db->query("DROP DATABASE {$schema}");
     foreach (glob($root . '/*') as $file) {
