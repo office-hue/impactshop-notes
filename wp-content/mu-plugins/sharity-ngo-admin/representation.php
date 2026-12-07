@@ -23,6 +23,13 @@ function sharity_ngo_admin_subject(WP_REST_Request $request)
     if (!sharity_ngo_admin_enabled()) {
         return sharity_ngo_admin_error('representation_disabled', 503);
     }
+    $session = sharity_ngo_admin_owner_session($request);
+    return is_array($session) ? $session['subject_ref'] : $session;
+}
+
+/** @return array|WP_REST_Response Authenticated Sharity session with an owner grant. */
+function sharity_ngo_admin_owner_session(WP_REST_Request $request)
+{
     if (!is_callable(['ImpactShop_Sharity_Web_Session', 'authenticate_request'])) {
         return sharity_ngo_admin_error('representation_unavailable', 503);
     }
@@ -48,7 +55,7 @@ function sharity_ngo_admin_subject(WP_REST_Request $request)
     if (!is_string($subject) || preg_match('/^hmac-sha256:[a-f0-9]{64}$/D', $subject) !== 1) {
         return sharity_ngo_admin_error('representation_unavailable', 503);
     }
-    return $subject;
+    return $session;
 }
 
 /** @return int|null */
