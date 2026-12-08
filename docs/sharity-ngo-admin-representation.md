@@ -85,3 +85,11 @@ A portálos átadás a jóváhagyott verziót és az NGO-nak szóló egyetlen é
 Az `attempted` és `ambiguous` állapot kézi egyeztetést igényel. A küldő ezeket újra nem veszi fel. A `wp_mail` sikerjelzése az átvevő levelezőrendszerig terjed, a tényleges postaládás átvételt a címzett igazolja. Visszazáráskor a döntési és a levélkapcsoló külön leállítható. A megőrzött ügyek, a korábban átadott válaszok és a kézbesítési állapotok megmaradnak.
 
 A célzott MySQL-próba két fiktív NGO-val és helyettesített levélküldővel fut a meglévő `tests/sharity-ngo-admin-advice-mysql.test.php` belépőn. Az éles hitelesítés, a címzetti igazolás, a bejövő JARVIS-levélszűrés és a tényleges levelezés külön átvétel.
+
+### Mini szolgáltatáskapcsolat
+
+A `/wp-json/sharity/v1/ngo-admin/advice-mini/{ngo_id}/{case_id}` útvonal csak az üres `GET /decision` és a `revision`, `digest` JSON-törzsű `POST /publish` kérést kezeli. A `SHARITY_NGO_ADVICE_MINI_SITE` és `SHARITY_NGO_ADVICE_MINI_KEY` együtt nyitja meg a szolgáltatást. Környezetenként külön telepítésazonosító és külön, véletlen 64 karakteres kisbetűs hex kulcs szükséges. A kulcs csak a WordPress és Mini konfigurációba kerül. A kérés HMAC-aláírása a telepítéshez, módszerhez, REST-útvonalhoz, időbélyeghez és a nyers törzs lenyomatához kötött. Az elfogadott időeltérés 60 másodperc. Minden válasz `no-store`.
+
+Az átadás feltétele a pontos revízió, a lenyomat, az aktív NGO-képviselet és a konfigurált operátor öt percen belüli jóváhagyása. A WordPress ezt az adatbázis-íráskor is ellenőrzi. Az operátor a lejárt döntést az ugyanahhoz a revízióhoz és előző döntési időhöz kötött űrlapon, friss erős hitelesítéssel újíthatja meg. A Mini csak döntési állapotot olvas és átadást kérhet. A levélfeladás továbbra is a külön WordPress-útvonal feladata.
+
+Visszazáráskor a Mini kulcsának elvétele zárja a kapcsolatot. A döntési kapcsoló OFF állása az átadási tranzakciót is blokkolja. A korábbi ügyek, döntések és átadások megmaradnak.
