@@ -26,8 +26,9 @@ class WP_REST_Response
 
 class WP_REST_Request
 {
-    public function __construct(private string $method, private array $params, private array $headers, private string $body) {}
+    public function __construct(private string $method, private array $params, private array $headers, private string $body, private string $route = '') {}
     public function get_method(): string { return $this->method; }
+    public function get_route(): string { return $this->route; }
     public function get_header(string $name): ?string { return $this->headers[$name] ?? null; }
     public function get_url_params(): array { return $this->params; }
     public function get_body(): string { return $this->body; }
@@ -87,10 +88,28 @@ function wp_verify_nonce(string $nonce, string $action): bool
     return hash_equals(hash('sha256', wp_get_session_token() . $action), $nonce);
 }
 
-function decision_token(string $caseId, array $review, string $decision): string
+function decision_token(string $caseId, array $review, string $decision, string $stamp = ''): string
 {
     return hash('sha256', wp_get_session_token()
-        . sharity_ngo_admin_advice_decision_nonce($caseId, $review['revision'], $review['digest'], $decision));
+        . sharity_ngo_admin_advice_decision_nonce($caseId, $review['revision'], $review['digest'], $decision, $stamp));
+}
+
+function call_mini(string $method, int $ngo, string $id, string $body = '', int $skew = 0, ?string $signedBody = null, ?string $key = null, string $audience = 'fixture-site'): WP_REST_Response
+{
+    $suffix = $method === 'GET' ? '/decision' : '/publish';
+    $path = '/ngo-admin/advice-mini/' . $ngo . '/' . $id . $suffix;
+    $route = '/sharity/v1' . $path;
+    $time = (string) (time() + $skew);
+    $message = implode("\n", ['ngo-advice-mini-v1', $audience, $method, $route, $time, hash('sha256', $signedBody ?? $body)]);
+    $signature = hash_hmac('sha256', $message, $key ?? (defined('SHARITY_NGO_ADVICE_MINI_KEY') ? SHARITY_NGO_ADVICE_MINI_KEY : ''));
+    foreach ($GLOBALS['routes'] as $pattern => $handlers) {
+        if (preg_match('~^' . $pattern . '$~D', $path, $params) === 1 && $handlers[0]['methods'] === $method) {
+            return $handlers[0]['callback'](new WP_REST_Request($method, $params, [
+                'x-sharity-advice-time' => $time, 'x-sharity-advice-signature' => $signature,
+            ], $body, $route));
+        }
+    }
+    throw new RuntimeException('Mini route not registered.');
 }
 
 require ABSPATH . 'wp-content/mu-plugins/sharity-ngo-admin.php';
@@ -231,8 +250,8 @@ try {
     check(sharity_ngo_admin_advice_record_review($aId, 0, $invalid)['status'] === 'invalid', 'Invalid source accepted.');
     $first = sharity_ngo_admin_advice_record_review($aId, 0, $draft);
     check($first['status'] === 'recorded' && $first === sharity_ngo_admin_advice_record_review($aId, 0, $draft), 'Duplicate review version.');
-    $decide = static fn(string $id, array $version, string $decision) => sharity_ngo_admin_advice_decide(
-        $id, $version['revision'], $version['digest'], $decision, decision_token($id, $version, $decision)
+    $decide = static fn(string $id, array $version, string $decision, string $stamp = '') => sharity_ngo_admin_advice_decide(
+        $id, $version['revision'], $version['digest'], $decision, decision_token($id, $version, $decision, $stamp), $stamp
     );
     $operator = 18;
     check($decide($aId, $first, 'approve') === 'forbidden', 'Different operator accepted.');
@@ -272,7 +291,34 @@ try {
         'Persisted approval readback was wrong or included private material.');
     check(!isset(expect_status(call_advice('GET', $aPath, 'a'), 200, 'Approved before delivery')->data['answer']), 'Approval exposed an undelivered answer.');
     check(sharity_ngo_admin_advice_publish($aId, 2, $first['digest'])['status'] === 'conflict', 'Wrong digest published.');
-    check(sharity_ngo_admin_advice_publish($aId, 2, $second['digest'])['status'] === 'delivered', 'Approved version not delivered.');
+    expect_status(call_mini('GET', 42, $aId), 404, 'Mini disabled without key');
+    define('SHARITY_NGO_ADVICE_MINI_KEY', str_repeat('a', 64));
+    define('SHARITY_NGO_ADVICE_MINI_SITE', 'fixture-site');
+    expect_status(call_mini('GET', 42, $aId, audience: 'another-site'), 401, 'Foreign site signature');
+    $aPayload = json_encode(['revision' => 2, 'digest' => $second['digest']], JSON_THROW_ON_ERROR);
+    expect_status(call_mini('GET', 42, $aId, key: str_repeat('b', 64)), 401, 'Foreign service key');
+    expect_status(call_mini('GET', 42, $aId, skew: -61), 401, 'Stale service authorization');
+    expect_status(call_mini('POST', 42, $aId, $aPayload, signedBody: '{}'), 401, 'Payload changed after signing');
+    expect_status(call_mini('GET', 99, $aId), 404, 'Cross-NGO Mini readback');
+    expect_status(call_mini('POST', 99, $aId, $aPayload), 404, 'Cross-NGO Mini publish');
+    $readback = expect_status(call_mini('GET', 42, $aId), 200, 'A fresh decision readback');
+    check($readback->data === ['status' => 'approved', 'revision' => 2, 'digest' => $second['digest']]
+        && str_contains($readback->headers['Cache-Control'], 'no-store'), 'Readback leaked content or was cacheable.');
+    $db->execute_query('UPDATE fixture_sharity_ngo_advice_reviews SET decided_at = UTC_TIMESTAMP() - INTERVAL 6 MINUTE WHERE case_id=? AND revision=2', [$aId]);
+    $expired = expect_status(call_mini('POST', 42, $aId, $aPayload), 409, 'Approval expired after readback');
+    check($expired->data === ['status' => 'expired'], 'Expired approval unexpectedly delivered.');
+    check(expect_status(call_mini('GET', 42, $aId), 409, 'Approval expired in readback')->data
+        === ['status' => 'expired', 'revision' => 2, 'digest' => $second['digest']], 'Expired decision lost its version.');
+    $oldStamp = $db->execute_query('SELECT decided_at FROM fixture_sharity_ngo_advice_reviews WHERE case_id=? AND revision=2', [$aId])->fetch_row()[0];
+    $auth_proof['auth_time'] = time() - 301;
+    check($decide($aId, $second, 'renew', $oldStamp) === 'forbidden', 'Renewal without fresh authentication.');
+    $auth_proof['auth_time'] = time();
+    check($decide($aId, $second, 'approve') === 'conflict'
+        && $decide($aId, $second, 'renew', '2000-01-01 00:00:00') === 'conflict', 'An obsolete form renewed approval.');
+    check($decide($aId, $second, 'renew', $oldStamp) === 'approved'
+        && $decide($aId, $second, 'renew', $oldStamp) === 'conflict', 'Renewal did not bind the previous approval.');
+    expect_status(call_mini('POST', 42, $aId, json_encode(['revision' => 1, 'digest' => $first['digest']])), 409, 'Old version after approval renewal');
+    expect_status(call_mini('POST', 42, $aId, $aPayload), 200, 'A approved version delivered via the Mini');
     check(sharity_ngo_admin_advice_publish($aId, 2, $second['digest'])['status'] === 'delivered', 'Release readback was not idempotent.');
     $answer = expect_status(call_advice('GET', $aPath, 'a'), 200, 'A delivered answer')->data['answer'];
     check($answer['text'] === $approved['answer'] && $answer['sources'] === $approved['sources']
@@ -297,8 +343,13 @@ try {
     expect_status(call_advice('POST', '/99/cases/' . $bDelivered . '/submit', 'b',
         json_encode(['category' => 'marketing', 'question' => 'Fiktív B ügy', 'attachments' => []])), 200, 'Submit B');
     $bReview = sharity_ngo_admin_advice_record_review($bDelivered, 0, array_replace($approved, ['answer' => 'B jóváhagyott válasz']));
-    check($decide($bDelivered, $bReview, 'approve') === 'approved'
-        && sharity_ngo_admin_advice_publish($bDelivered, 1, $bReview['digest'])['status'] === 'delivered', 'B answer not delivered.');
+    $bPayload = json_encode(['revision' => 1, 'digest' => $bReview['digest']], JSON_THROW_ON_ERROR);
+    expect_status(call_mini('POST', 99, $bDelivered, $bPayload), 409, 'Pending B answer not delivered');
+    check($decide($bDelivered, $bReview, 'approve') === 'approved', 'B answer not approved.');
+    save_fixture_option('sharity_ngo_admin_advice_operator', '18');
+    expect_status(call_mini('POST', 99, $bDelivered, $bPayload), 409, 'Previous operator approval rejected');
+    save_fixture_option('sharity_ngo_admin_advice_operator', '17');
+    expect_status(call_mini('POST', 99, $bDelivered, $bPayload), 200, 'B approved version delivered via the Mini');
     $transactions = 0;
     $before_delivery_transaction = static function () use (&$transactions, &$contacts): void {
         if (++$transactions === 2) {

@@ -45,8 +45,21 @@ function sharity_ngo_admin_advice_review_payload(array $payload): ?array
 
 function sharity_ngo_admin_advice_latest_review(mysqli $db, string $table, string $id): ?array
 {
-    return sharity_ngo_admin_advice_rows($db, "SELECT revision, digest, payload, state FROM {$table}
+    return sharity_ngo_admin_advice_rows($db, "SELECT revision, digest, payload, state, reviewer_id, decided_at FROM {$table}
         WHERE case_id = ? ORDER BY revision DESC LIMIT 1 FOR UPDATE", [$id])[0] ?? null;
+}
+
+function sharity_ngo_admin_advice_approval_fresh(mysqli $db, string $options, array $review): bool
+{
+    $operator = sharity_ngo_admin_positive_id(sharity_ngo_admin_advice_persisted_option($db, $options, 'sharity_ngo_admin_advice_operator'));
+    if ($operator === null || $operator !== (int) $review['reviewer_id'] || $review['decided_at'] === null) {
+        return false;
+    }
+    $row = sharity_ngo_admin_advice_rows($db,
+        'SELECT ? BETWEEN UTC_TIMESTAMP() - INTERVAL 5 MINUTE AND UTC_TIMESTAMP() AS fresh',
+        [$review['decided_at']]
+    )[0];
+    return (int) $row['fresh'] === 1;
 }
 
 /** Trusted coordinator call after domain audit, output review and the JARVIS recommendation. */
@@ -82,20 +95,23 @@ function sharity_ngo_admin_advice_operator(): int
 }
 
 /** Trusted coordinator readback. The operator's draft and recommendation stay private. */
-function sharity_ngo_admin_advice_decision_readback(string $id): array
+function sharity_ngo_admin_advice_decision_readback(string $id, ?int $ngoId = null): array
 {
-    return sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables) use ($id): array {
+    return sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables, array $case, string $options) use ($id): array {
         $review = sharity_ngo_admin_advice_latest_review($db, $tables['reviews'], $id);
         if ($review === null || !hash_equals($review['digest'], hash('sha256', $review['payload']))) {
             return ['status' => 'not_found'];
         }
-        return ['status' => $review['state'], 'revision' => (int) $review['revision'], 'digest' => $review['digest']];
-    });
+        $status = $review['state'] === 'approved' && !sharity_ngo_admin_advice_approval_fresh($db, $options, $review)
+            ? 'expired' : $review['state'];
+        return ['status' => $status, 'revision' => (int) $review['revision'], 'digest' => $review['digest']];
+    }, $ngoId);
 }
 
-function sharity_ngo_admin_advice_decision_nonce(string $id, int $revision, string $digest, string $decision): string
+function sharity_ngo_admin_advice_decision_nonce(string $id, int $revision, string $digest, string $decision, string $stamp = ''): string
 {
-    return 'sharity-ngo-advice:' . $id . ':' . $revision . ':' . $digest . ':' . $decision;
+    $action = 'sharity-ngo-advice:' . $id . ':' . $revision . ':' . $digest . ':' . $decision;
+    return $decision === 'renew' ? $action . ':' . $stamp : $action;
 }
 
 function sharity_ngo_admin_advice_operator_recent(int $operator): bool
@@ -114,27 +130,34 @@ function sharity_ngo_admin_advice_operator_recent(int $operator): bool
         && is_int($proof['auth_time'] ?? null) && $proof['auth_time'] <= $now && $proof['auth_time'] >= $now - 300;
 }
 
-function sharity_ngo_admin_advice_decide(string $id, int $revision, string $digest, string $decision, string $nonce): string
+function sharity_ngo_admin_advice_decide(string $id, int $revision, string $digest, string $decision, string $nonce, string $stamp = ''): string
 {
     $operator = sharity_ngo_admin_advice_operator();
     if ($operator === 0 || $revision < 1 || !preg_match('/\A[a-f0-9]{64}\z/', $digest)
-        || !in_array($decision, ['approve', 'revise', 'reject'], true)
-        || !wp_verify_nonce($nonce, sharity_ngo_admin_advice_decision_nonce($id, $revision, $digest, $decision))
+        || !in_array($decision, ['approve', 'revise', 'reject', 'renew'], true)
+        || !wp_verify_nonce($nonce, sharity_ngo_admin_advice_decision_nonce($id, $revision, $digest, $decision, $stamp))
         || !sharity_ngo_admin_advice_operator_recent($operator)) {
         return 'forbidden';
     }
-    $state = ['approve' => 'approved', 'revise' => 'rework', 'reject' => 'rejected'][$decision];
-    $result = sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables, array $case, string $options) use ($id, $revision, $digest, $decision, $nonce, $state, $operator): array {
+    $state = ['approve' => 'approved', 'revise' => 'rework', 'reject' => 'rejected', 'renew' => 'approved'][$decision];
+    $result = sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables, array $case, string $options) use ($id, $revision, $digest, $decision, $nonce, $state, $operator, $stamp): array {
         $review = sharity_ngo_admin_advice_latest_review($db, $tables['reviews'], $id);
-        if ($case['state'] !== 'submitted' || $review === null || $review['state'] !== 'pending'
+        if ($case['state'] !== 'submitted' || $review === null
             || (int) $review['revision'] !== $revision || !hash_equals($review['digest'], $digest)
             || !hash_equals($digest, hash('sha256', $review['payload']))) {
+            return ['status' => 'conflict'];
+        }
+        $allowed = $decision === 'renew'
+            ? $review['state'] === 'approved' && $review['decided_at'] === $stamp
+                && !sharity_ngo_admin_advice_approval_fresh($db, $options, $review)
+            : $review['state'] === 'pending';
+        if (!$allowed) {
             return ['status' => 'conflict'];
         }
         $thread = $db->thread_id;
         $configured = sharity_ngo_admin_positive_id(sharity_ngo_admin_advice_persisted_option($db, $options, 'sharity_ngo_admin_advice_operator'));
         if ($configured !== $operator || sharity_ngo_admin_advice_operator() !== $operator
-            || !wp_verify_nonce($nonce, sharity_ngo_admin_advice_decision_nonce($id, $revision, $digest, $decision))
+            || !wp_verify_nonce($nonce, sharity_ngo_admin_advice_decision_nonce($id, $revision, $digest, $decision, $stamp))
             || !sharity_ngo_admin_advice_operator_recent($operator)
             || $db !== sharity_ngo_admin_advice_db() || $db->thread_id !== $thread) {
             return ['status' => 'forbidden'];
@@ -156,12 +179,14 @@ function sharity_ngo_admin_advice_review_page(): void
     }
     $id = is_string($_GET['case'] ?? null) ? wp_unslash($_GET['case']) : '';
     try {
-        $view = sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables, array $case) use ($id): array {
+        $view = sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables, array $case, string $options) use ($id): array {
             $review = sharity_ngo_admin_advice_latest_review($db, $tables['reviews'], $id);
             if ($review === null || !hash_equals($review['digest'], hash('sha256', $review['payload']))) {
                 return ['status' => 'not_found'];
             }
-            return ['status' => 'found', 'review' => $review, 'ngo_id' => $case['ngo_id']];
+            $renew = $case['state'] === 'submitted' && $review['state'] === 'approved'
+                && !sharity_ngo_admin_advice_approval_fresh($db, $options, $review);
+            return ['status' => 'found', 'review' => $review, 'ngo_id' => $case['ngo_id'], 'renew' => $renew];
         });
     } catch (Throwable $failure) {
         $view = ['status' => 'unavailable'];
@@ -181,7 +206,7 @@ function sharity_ngo_admin_advice_review_page(): void
     }
     echo '</ul><h2>JARVIS javaslata</h2><p>' . ($payload['recommendation']['decision'] === 'accept' ? 'Elfogadás' : 'Módosítás') . '</p>';
     echo '<p>' . esc_html($payload['recommendation']['reason']) . '</p>';
-    if ($review['state'] !== 'pending') {
+    if ($review['state'] !== 'pending' && !$view['renew']) {
         $labels = ['approved' => 'Jóváhagyva', 'rework' => 'Visszaadva módosításra', 'rejected' => 'Elutasítva', 'delivered' => 'Átadva az NGO-nak'];
         echo '<p>' . esc_html($labels[$review['state']] ?? '') . '</p></div>';
         return;
@@ -191,13 +216,16 @@ function sharity_ngo_admin_advice_review_page(): void
         echo '<p><a href="' . esc_url(wp_login_url($target, true)) . '">Újrahitelesítés a döntéshez</a></p></div>';
         return;
     }
-    foreach (['approve' => 'Jóváhagyás', 'revise' => 'Visszaadás módosításra', 'reject' => 'Elutasítás'] as $decision => $label) {
+    $actions = $view['renew'] ? ['renew' => 'Lejárt jóváhagyás megújítása']
+        : ['approve' => 'Jóváhagyás', 'revise' => 'Visszaadás módosításra', 'reject' => 'Elutasítás'];
+    foreach ($actions as $decision => $label) {
+        $stamp = $decision === 'renew' ? (string) $review['decided_at'] : '';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         foreach (['action' => 'sharity_ngo_advice_decide', 'case' => $id, 'revision' => $review['revision'],
-                  'digest' => $review['digest'], 'decision' => $decision] as $name => $value) {
+                  'digest' => $review['digest'], 'decision' => $decision, 'stamp' => $stamp] as $name => $value) {
             echo '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr((string) $value) . '">';
         }
-        wp_nonce_field(sharity_ngo_admin_advice_decision_nonce($id, (int) $review['revision'], $review['digest'], $decision));
+        wp_nonce_field(sharity_ngo_admin_advice_decision_nonce($id, (int) $review['revision'], $review['digest'], $decision, $stamp));
         echo '<p><button type="submit" class="button">' . esc_html($label) . '</button></p></form>';
     }
     echo '</div>';
@@ -221,7 +249,7 @@ add_action('admin_post_sharity_ngo_advice_decide', static function (): void {
     $id = $input('case');
     try {
         $revision = sharity_ngo_admin_positive_id($input('revision')) ?? 0;
-        $status = sharity_ngo_admin_advice_decide($id, $revision, $input('digest'), $input('decision'), $input('_wpnonce'));
+        $status = sharity_ngo_admin_advice_decide($id, $revision, $input('digest'), $input('decision'), $input('_wpnonce'), $input('stamp'));
     } catch (Throwable $failure) {
         $status = 'unavailable';
     }

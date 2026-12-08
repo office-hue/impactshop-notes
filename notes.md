@@ -1,3 +1,7 @@
+## 2026-12-08 — Civil Admin Mini szolgáltatáskapcsolat
+
+A Mini saját, telepítéshez kötött szolgáltatáshitelesítéssel olvassa vissza a döntést és kérheti a pontos, frissen jóváhagyott válaszverzió átadását. A tényleges telepítési konfiguráció és az operátor erős hitelesítésének átvétele függő. [Átadási szerződés](docs/sharity-ngo-admin-representation.md#mini-szolgáltatáskapcsolat)
+
 ## 2026-12-07 — Civil Admin döntés és kézbesítés
 
 A WordPress a jóváhagyott verziót adja át a portálra. Az egyetlen NGO-értesítés a képviselethez és a címzett verziójához kötött. Bizonytalan levélfeladás után a portálos válasz megmarad, a levélállapot kézi egyeztetést igényel. [Átadási szerződés](docs/sharity-ngo-admin-representation.md#szakértői-döntés-és-portálos-átadás)

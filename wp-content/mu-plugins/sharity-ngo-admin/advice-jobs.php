@@ -43,7 +43,7 @@ function sharity_ngo_admin_advice_delivery_schema_apply(): void
     }
 }
 
-function sharity_ngo_admin_advice_delivery_transaction(string $id, callable $action): array
+function sharity_ngo_admin_advice_delivery_transaction(string $id, callable $action, ?int $ngoId = null): array
 {
     $config = sharity_ngo_admin_advice_config();
     if ($config === null || get_option('sharity_ngo_admin_advice_review_enabled') !== '1') {
@@ -66,13 +66,14 @@ function sharity_ngo_admin_advice_delivery_transaction(string $id, callable $act
         }
     }
     sharity_ngo_admin_advice_check_engines($db, [...array_values($tables), $grants, $options]);
-    return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($id, $tables, $grants, $options, $config, $action): array {
+    return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($id, $tables, $grants, $options, $config, $action, $ngoId): array {
         // Acquire locks in the same order as intake: owner grant, representation, case.
         $binding = sharity_ngo_admin_advice_rows($db, "SELECT ngo_id, representation_id, grant_hash FROM {$tables['cases']} WHERE id = ?", [$id])[0] ?? null;
-        if ($binding === null || !in_array([(int) $binding['ngo_id'], (int) $binding['representation_id']], $config['participants'], true)) {
+        if ($binding === null || ($ngoId !== null && (int) $binding['ngo_id'] !== $ngoId)
+            || !in_array([(int) $binding['ngo_id'], (int) $binding['representation_id']], $config['participants'], true)) {
             return ['status' => 'not_found'];
         }
-        $grant = sharity_ngo_admin_advice_rows($db, "SELECT grant_hash FROM {$grants}
+        $grant = sharity_ngo_admin_advice_rows($db, "SELECT grant_hash, expires_at FROM {$grants}
             WHERE grant_hash = ? AND state = 'active' AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP() FOR UPDATE",
             [$binding['grant_hash']]);
         $representation = sharity_ngo_admin_advice_rows($db, "SELECT r.id FROM {$tables['representation']} r
@@ -99,6 +100,7 @@ function sharity_ngo_admin_advice_delivery_transaction(string $id, callable $act
         if (!in_array([(int) $case['ngo_id'], (int) $case['representation_id']], $lockedConfig['participants'], true)) {
             return ['status' => 'not_found'];
         }
+        $case['grant_expires_at'] = $grant[0]['expires_at'];
         return $action($db, $tables, $case, $options);
     });
 }
@@ -127,7 +129,7 @@ function sharity_ngo_admin_advice_contact(mysqli $db, string $table, int $repres
 }
 
 /** Trusted coordinator call. The approval digest and revision come from the persisted decision. */
-function sharity_ngo_admin_advice_publish(string $id, int $revision, string $digest): array
+function sharity_ngo_admin_advice_publish(string $id, int $revision, string $digest, ?int $ngoId = null): array
 {
     return sharity_ngo_admin_advice_delivery_transaction($id, static function (mysqli $db, array $tables, array $case, string $options) use ($id, $revision, $digest): array {
         $review = sharity_ngo_admin_advice_latest_review($db, $tables['reviews'], $id);
@@ -142,13 +144,22 @@ function sharity_ngo_admin_advice_publish(string $id, int $revision, string $dig
             return ['status' => 'conflict'];
         }
         $contact = sharity_ngo_admin_advice_contact($db, $options, (int) $case['representation_id']);
-        sharity_ngo_admin_advice_query($db, "INSERT INTO {$tables['outbox']}
-            (case_id, revision, contact_binding, state, delivered_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())",
-            [$id, $revision, $contact['binding'] ?? null, $contact === null ? 'suppressed' : 'pending']);
+        if (!sharity_ngo_admin_advice_approval_fresh($db, $options, $review)) {
+            return ['status' => 'expired'];
+        }
+        $insert = sharity_ngo_admin_advice_query($db, "INSERT INTO {$tables['outbox']}
+            (case_id, revision, contact_binding, state, delivered_at)
+            SELECT ?, ?, ?, ?, UTC_TIMESTAMP()
+            WHERE ? BETWEEN UTC_TIMESTAMP() - INTERVAL 5 MINUTE AND UTC_TIMESTAMP() AND ? > UTC_TIMESTAMP()",
+            [$id, $revision, $contact['binding'] ?? null, $contact === null ? 'suppressed' : 'pending',
+                $review['decided_at'], $case['grant_expires_at']]);
+        if ($insert->affected_rows !== 1) {
+            return ['status' => 'expired'];
+        }
         sharity_ngo_admin_advice_query($db, "UPDATE {$tables['reviews']} SET state = 'delivered' WHERE case_id = ? AND revision = ?", [$id, $revision]);
         sharity_ngo_admin_advice_query($db, "UPDATE {$tables['cases']} SET state = 'delivered' WHERE id = ?", [$id]);
         return ['status' => 'delivered'];
-    });
+    }, $ngoId);
 }
 
 /** Only delivered responses are exposed to the already-authorized NGO reader. */
