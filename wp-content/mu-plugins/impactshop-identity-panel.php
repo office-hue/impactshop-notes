@@ -1006,7 +1006,93 @@ function impactshop_identity_owner_activate_pending(string $pseudo_id): bool
     return true;
 }
 
-function impactshop_identity_owner_issue(string $pseudo_id, ?string $supersedes_grant_hash = null, bool $enforce_public_quota = true): bool
+/** An operator-created, single-use lease narrows incidental login maintenance. */
+final class ImpactShop_Native_Pilot_Lease
+{
+    public const HEADER = 'X-ImpactShop-Pilot-Proof';
+    public const INTENT = 'impactshop_native_pilot';
+    public const OPTION = 'impactshop_native_pilot_lease';
+
+    public static function enabled(): bool
+    {
+        return defined('IMPACTSHOP_TIPP_NATIVE_PILOT') && IMPACTSHOP_TIPP_NATIVE_PILOT === true;
+    }
+
+    public static function isolate_marked_request(): void
+    {
+        if (!self::enabled() || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET'
+            || (!array_key_exists(self::INTENT, $_GET) && !array_key_exists('HTTP_X_IMPACTSHOP_PILOT_PROOF', $_SERVER))) {
+            return;
+        }
+        $path = (string) wp_parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+        if (!in_array($path, ['/wp-json/impact/v1/identity/profile', '/wp-json/sharity/v1/identity/web-handoff/start'], true)) {
+            return;
+        }
+        $lease = self::read();
+        $proof = $_SERVER['HTTP_X_IMPACTSHOP_PILOT_PROOF'] ?? '';
+        $own_actor = $lease !== null && $lease['actor'] === impactshop_identity_profile_cookie();
+        if (!$own_actor && (!is_string($proof) || !self::verifies($lease, $proof))) {
+            return;
+        }
+        // A wrong browser must not earn points or link a referral on an
+        // explicitly marked request before the native REST callback stops it.
+        remove_action('init', 'sharity_points_capture_referral_click', 1);
+        remove_action('init', 'sharity_points_link_referral_to_pseudo', 5);
+        remove_action('init', 'sharity_points_award_daily_login', 15);
+    }
+
+    public static function read(): ?array
+    {
+        if (!self::enabled()) {
+            return null;
+        }
+        global $wpdb;
+        // MyISAM is supported: the row identity and exact value are the CAS.
+        // Read it directly so another request cannot observe a stale lease.
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT option_id, option_value FROM {$wpdb->options} WHERE option_name = %s AND autoload = 'off'",
+            self::OPTION
+        ), ARRAY_A);
+        if (!is_array($row) || !preg_match('/\A([0-9]{10}):([a-f0-9]{64}):(-|[a-z0-9]{12}):(-|[a-f0-9]{64}):(-|[a-f0-9]{64})\z/', $row['option_value'], $match)) {
+            return null;
+        }
+        [, $expires, $digest, $actor, $grant, $handoff] = $match;
+        if (($actor === '-') !== ($grant === '-') || ($grant === '-' && $handoff !== '-')) {
+            return null;
+        }
+        return ['id' => (int) $row['option_id'], 'value' => $row['option_value'], 'expires' => (int) $expires,
+            'digest' => $digest, 'actor' => $actor, 'grant' => $grant, 'handoff' => $handoff];
+    }
+
+    public static function active(?array $lease): bool
+    {
+        $now = time();
+        return $lease !== null && $lease['expires'] > $now && $lease['expires'] <= $now + 900;
+    }
+
+    public static function verifies(?array $lease, string $proof): bool
+    {
+        return self::active($lease) && preg_match('/\A[a-f0-9]{64}\z/', $proof) === 1
+            && hash_equals($lease['digest'], hash('sha256', $proof));
+    }
+
+    public static function advance(array $lease, string $actor, string $grant, string $handoff): bool
+    {
+        if (!self::active($lease)) {
+            return false;
+        }
+        global $wpdb;
+        $value = implode(':', [$lease['expires'], $lease['digest'], $actor, $grant, $handoff]);
+        return $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->options} SET option_value = %s WHERE option_id = %d AND option_name = %s AND autoload = 'off' AND BINARY option_value = %s",
+            $value, $lease['id'], self::OPTION, $lease['value']
+        )) === 1;
+    }
+}
+
+add_action('init', [ImpactShop_Native_Pilot_Lease::class, 'isolate_marked_request'], -1);
+
+function impactshop_identity_owner_issue(string $pseudo_id, ?string $supersedes_grant_hash = null, bool $enforce_public_quota = true, ?array $pilot_lease = null): bool
 {
     if (!is_ssl() || !impactshop_identity_grant_storage_ready()) {
         return false;
@@ -1026,14 +1112,16 @@ function impactshop_identity_owner_issue(string $pseudo_id, ?string $supersedes_
     // Keep bounded cleanup in the issuance transaction. The state/expiry
     // index makes this scan bounded and it cannot touch active or unexpired
     // pending rows.
-    $pruned = $wpdb->query($wpdb->prepare(
-        "DELETE FROM {$table} WHERE state = 'pending' AND expires_at <= %s ORDER BY expires_at ASC LIMIT 64",
-        $now
-    ));
-    if ($pruned === false || $wpdb->last_error !== '') {
-        $wpdb->query('ROLLBACK');
-        impactshop_identity_mark_safe_disabled();
-        return false;
+    if ($pilot_lease === null) {
+        $pruned = $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$table} WHERE state = 'pending' AND expires_at <= %s ORDER BY expires_at ASC LIMIT 64",
+            $now
+        ));
+        if ($pruned === false || $wpdb->last_error !== '') {
+            $wpdb->query('ROLLBACK');
+            impactshop_identity_mark_safe_disabled();
+            return false;
+        }
     }
 
     if ($enforce_public_quota) {
@@ -1075,8 +1163,15 @@ function impactshop_identity_owner_issue(string $pseudo_id, ?string $supersedes_
         return false;
     }
 
+    $grant_hash = impactshop_identity_owner_hash($token);
+    if ($pilot_lease !== null && ($pilot_lease['actor'] !== '-'
+        || !ImpactShop_Native_Pilot_Lease::advance($pilot_lease, $pseudo_id, $grant_hash, '-'))) {
+        $wpdb->query('ROLLBACK');
+        return false;
+    }
+
     $inserted = $wpdb->insert(impactshop_identity_owner_grant_table(), [
-        'grant_hash' => impactshop_identity_owner_hash($token),
+        'grant_hash' => $grant_hash,
         'pseudo_hash' => impactshop_identity_owner_pseudo_hash($pseudo_id),
         'created_at' => $now,
         'last_seen_at' => $now,
@@ -1902,9 +1997,19 @@ function impactshop_identity_panel_enqueue_assets(): void
  *
  * @return WP_REST_Response
  */
-function impactshop_identity_profile_get(): WP_REST_Response
+function impactshop_identity_profile_get(?WP_REST_Request $request = null): WP_REST_Response
 {
     $pseudo_id = impactshop_identity_profile_cookie();
+    $pilot_proof = $request === null ? null : $request->get_header(ImpactShop_Native_Pilot_Lease::HEADER);
+    $pilot_intent = $request === null ? null : $request->get_param(ImpactShop_Native_Pilot_Lease::INTENT);
+    $pilot_lease = null;
+    if ($pilot_proof !== null || $pilot_intent !== null) {
+        $pilot_lease = ImpactShop_Native_Pilot_Lease::read();
+        if ($pilot_intent !== '1' || $pilot_proof === null || $pseudo_id !== '' || array_key_exists('__Host-impactshop_owner', $_COOKIE)
+            || !ImpactShop_Native_Pilot_Lease::verifies($pilot_lease, $pilot_proof) || $pilot_lease['actor'] !== '-') {
+            return impactshop_identity_profile_response_headers(new WP_REST_Response(['error' => 'pilot_scope_invalid'], 403));
+        }
+    }
     if ($pseudo_id === '') {
         if (!empty($GLOBALS['impactshop_identity_bootstrap_block_legacy'])) {
             $response = new WP_REST_Response([
@@ -1917,7 +2022,9 @@ function impactshop_identity_profile_get(): WP_REST_Response
             return impactshop_identity_profile_response_headers($response);
         }
         $pseudo_id = impactshop_identity_profile_generate_pseudo_id();
-        $owner_issued = impactshop_identity_owner_issue($pseudo_id);
+        $owner_issued = $pilot_lease === null
+            ? impactshop_identity_owner_issue($pseudo_id)
+            : impactshop_identity_owner_issue($pseudo_id, null, true, $pilot_lease);
         $pseudo_cookie_set = $owner_issued && impactshop_identity_profile_set_cookie($pseudo_id);
         $owner_cookie_set = $pseudo_cookie_set && impactshop_identity_owner_set_pending_cookie();
         if (!$pseudo_cookie_set || !$owner_cookie_set) {

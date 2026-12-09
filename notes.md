@@ -1,3 +1,7 @@
+## 2026-12-09 — Tippjáték egyfiókos natív belépés
+
+A helyi forrás a saját fiktív próba natív belépését választja el a közös takarítástól. A #326 felülete megmarad. [Hatás, smoke és visszaállítás](docs/protected-change-records/2026-12-09-tipp-native-pilot.md).
+
 ## 2026-12-09 — Sharity Profil érthetőség
 
 A profil elsőként az azonosítót, becenevet, pontokat és szavazatokat mutatja,
