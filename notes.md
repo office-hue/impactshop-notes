@@ -1,5 +1,7 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+A Mini-n bevált régi elrendezés külön [visszaállítási jelölt](docs/protected-change-records/2026-12-09-profile-326-staging-fallback.md); alternatív felület, nem alapkiadás.
+
 A profil elsőként az azonosítót, becenevet, pontokat és szavazatokat mutatja,
 külön magyarázza a belépési kód megőrzését és a korábbi profilba belépést. A
 hibás becenévírás lezárva, a meglévő nevek olvashatók; a meghívókötés működése
