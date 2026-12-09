@@ -4,6 +4,17 @@ Helyi forrás alapból zárt. Az éles elődre épülő izolált natív próba �
 
 ## 2026-12-09 — Sharity Profil érthetőség
 
+#329 staging: exact fence, mentett előd PHP, majd #326 reapply PASS,
+érintetlen kísérők és közös guard. A célzott webes betöltési proof
+külön munkafázis; #326 production függő.
+
+A #329 már főágon van, az aktív izolált rollback-próba PASS. A staging
+telepítés a hash-jegyzék eltérése miatt a WordPress-írás előtt megállt;
+a lenyomatjavítás forrás-only. Élesítés és staging rollback-readback függő.
+
+Külön, kizárólag becenévmentést lezáró forrásjelölt készült a #326
+biztonságos visszaállításához. A közös védelem változatlan.
+
 Helyi forrás: átrendezett, négynyelvű profil, változatlan belépési és
 kódmentési szerződés. A hibás becenévírás lezárva, a mentett ajánlatok csak
 a profilról levéve. Új névírás és meghívókötés külön függő; telepítés,

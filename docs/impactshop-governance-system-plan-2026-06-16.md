@@ -1065,3 +1065,6 @@ Az additív defaultOFF kuponmodul bekerült a meglévő protected file inventory
 ### 2026-11-17 – TradeTracker oldalolvasó pontos leltárbővítése
 
 Egy új, alapból nem hívott `wp-content/mu-plugins/impactshop-tradetracker.php` runtime az existing protected model/config és digestek alatt; nincs új guard-/CI-/release-eljárás vagy döntési kapu. Hatás, célzott bizonyíték és existing exact-file rollback/UI: `docs/protected-change-records/2026-11-17-tradetracker-coupon-reader.md`. Forrásállapot saját ág; telepítés és aktiválás külön, még nincs.
+<!-- A 2026-12-09-i Profil írászár egyetlen új protected fájl; a guard és jogosultsági szerződés változatlan. Lásd protected-change-records/2026-12-09-profile-nickname-write-fence.md. -->
+<!-- #329 staging retry: a guard-jegyzék két config-lenyomata és külső checksuma szinkronizálva; nincs új szabály vagy kiadási út. -->
+<!-- #329 follow-up: cookie nélküli, challenge-szűk betöltési jelzés a meglévő fence MU-fájlban; közös guard és release-út változatlan. -->
