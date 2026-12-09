@@ -1,5 +1,8 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+Külön, kizárólag becenévmentést lezáró forrásjelölt készült a #326
+biztonságos visszaállításához. A közös védelem változatlan.
+
 Helyi forrás: átrendezett, négynyelvű profil, változatlan belépési és
 kódmentési szerződés. A hibás becenévírás lezárva, a mentett ajánlatok csak
 a profilról levéve. Új névírás és meghívókötés külön függő; telepítés,
