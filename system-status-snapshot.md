@@ -1,3 +1,7 @@
+## 2026-12-09 — Tippjáték natív egyfiókos próba
+
+Helyi forrás alapból zárt. Az éles elődre épülő izolált natív próba és a főági jelöltet érintő célzott előzetes ellenőrzés elkészült. Közös staging, aktiválás és éles elfogadás függőben.
+
 ## 2026-12-09 — Sharity Profil érthetőség
 
 #329 staging: exact fence, mentett előd PHP, majd #326 reapply PASS,
