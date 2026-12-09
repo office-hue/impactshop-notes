@@ -1,3 +1,11 @@
+## 2026-12-09 — Sharity Profil érthetőség
+
+A profil elsőként az azonosítót, becenevet, pontokat és szavazatokat mutatja,
+külön magyarázza a belépési kód megőrzését és a korábbi profilba belépést. A
+hibás becenévírás lezárva, a meglévő nevek olvashatók; a meghívókötés működése
+nincs igazolva, ezért nincs meghívógomb. Mentett ajánlatok csak a profilon
+nem töltődnek be. [Hatás és visszaállítás](docs/protected-change-records/2026-12-09-sharity-profile-clarity.md).
+
 ## 2026-12-08 — Civil Admin Mini szolgáltatáskapcsolat
 
 A Mini saját, telepítéshez kötött szolgáltatáshitelesítéssel olvassa vissza a döntést és kérheti a pontos, frissen jóváhagyott válaszverzió átadását. A tényleges telepítési konfiguráció és az operátor erős hitelesítésének átvétele függő. [Átadási szerződés](docs/sharity-ngo-admin-representation.md#mini-szolgáltatáskapcsolat)

@@ -16,7 +16,6 @@
     const votesStateDisplay = root.querySelector("[data-role=votes-state]");
     const recoveryDisplay = root.querySelector("[data-role=recovery-display]");
     const nicknameInput = root.querySelector("[data-role=nickname-input]");
-    const nicknameStatus = root.querySelector("[data-role=nickname-status]");
     const saveUsername = root.querySelector("[data-role=save-username]");
     const savePassword = root.querySelector("[data-role=save-password]");
     const saveReturn = root.querySelector("[data-role=save-return]");
@@ -40,11 +39,8 @@
     const pointsInfo = root.querySelector("[data-role=points-info]");
     const vacationStatus = root.querySelector("[data-role=vacation-status]");
     const vacationToggle = root.querySelector("[data-role=vacation-toggle]");
-    const referralCode = root.querySelector("[data-role=referral-code]");
     const referralCopy = root.querySelector("[data-role=referral-copy]");
-    const referralLink = root.querySelector("[data-role=referral-link]");
-    const referralInfoTrigger = root.querySelector("[data-role=referral-info-trigger]");
-    const referralInfo = root.querySelector("[data-role=referral-info]");
+    const activeIntro = root.querySelector("[data-role=profile-active-intro]");
     const badgesSection = root.querySelector("[data-role=badges-section]");
     const legacyBadges = root.querySelector("[data-role=legacy-badges]");
     const badgesEmpty = root.querySelector("[data-role=badges-empty]");
@@ -277,9 +273,18 @@
     }
 
     function renderNickname(nickname) {
-      const label = nickname ? String(nickname) : "Nincs becenév";
       nicknameDisplays.forEach(function(display){
-        display.textContent = label;
+        if (root.classList.contains("impactshop-profile-shell")) {
+          if (nickname) {
+            display.removeAttribute("data-profile-clarity-copy");
+            display.removeAttribute("lang");
+          } else {
+            display.setAttribute("data-profile-clarity-copy", "no-nickname");
+          }
+          display.textContent = nickname || "Nincs beceneved";
+        } else {
+          display.textContent = nickname || "Nincs becenév";
+        }
       });
     }
 
@@ -316,11 +321,10 @@
           : states[identityState] || states.unavailable;
       }
       const mutationAllowed = identityState === "active";
+      if (activeIntro) activeIntro.hidden = !mutationAllowed;
       const jyskReturn = root.querySelector('[data-role=jysk-return]');
       if (jyskReturn) jyskReturn.hidden = !mutationAllowed;
       [
-        root.querySelector("[data-role=nickname-input]"),
-        root.querySelector("[data-role=save-nickname]"),
         root.querySelector("[data-role=generate-code]"),
         root.querySelector("[data-role=vacation-toggle]")
       ].forEach(function(control){
@@ -670,24 +674,6 @@
       }
     }
 
-    async function fetchReferral() {
-      if (!referralCode || !referralLink) return;
-      try {
-        const res = await fetch(pointsBase + "/pseudo/referral?ts=" + Date.now(), {
-          credentials: "include",
-          cache: "no-store"
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data && data.referral_code) {
-          referralCode.textContent = data.referral_code;
-          referralLink.textContent = data.url || "";
-        }
-      } catch (e) {
-        // ignore
-      }
-    }
-
     function badgeGroupKey(key) {
       const match = String(key || "").match(/^(.*)_\d+$/);
       return match ? match[1] : String(key || "");
@@ -838,7 +824,6 @@
         fetchPointsHistory(),
         fetchLastNgo(),
         fetchVacationStatus(),
-        fetchReferral(),
         fetchLegacySummary(),
         fetchBadges()
       ]);
@@ -1617,76 +1602,10 @@
       });
     }
 
+    // Older cached markup may still have the paused controls.
     const saveNicknameBtn = root.querySelector("[data-role=save-nickname]");
-    if (saveNicknameBtn) {
-      saveNicknameBtn.addEventListener("click", async function(){
-        if (identityState !== "active") {
-          setStatus("A becenév módosításához lépj be a meglévő fiókodba.", true);
-          if (nicknameStatus) nicknameStatus.textContent = "Belépés szükséges.";
-          return;
-        }
-        const pseudo = pseudoDisplay ? pseudoDisplay.textContent.trim().toLowerCase() : "";
-        const nickname = (nicknameInput.value || "").trim();
-        if (!isPseudoValid(pseudo)) {
-          setStatus("Adj meg érvényes azonosítót.", true);
-          if (nicknameStatus) nicknameStatus.textContent = "";
-          return;
-        }
-        setStatus("Becenév mentése…");
-        if (nicknameStatus) nicknameStatus.textContent = "";
-        saveNicknameBtn.disabled = true;
-        const originalLabel = saveNicknameBtn.textContent;
-        saveNicknameBtn.textContent = "Mentés…";
-        let nicknameSavedPending = false;
-        try {
-          const res = await postWithNonce(
-            restBase + "/identity/profile",
-            { pseudo_id: pseudo, nickname: nickname },
-            "include"
-          );
-          const data = (res._data !== undefined) ? res._data : await res.json();
-          if (!res.ok) {
-            const message = (data && data.message) ? data.message : "Becenév mentése sikertelen.";
-            setStatus(message, true);
-            if (nicknameStatus) nicknameStatus.textContent = "Sikertelen mentés.";
-            return;
-          }
-          const savedNickname = (data && typeof data.nickname === "string") ? data.nickname : nickname;
-          if (nicknameInput) {
-            nicknameInput.value = savedNickname;
-          }
-          renderGreeting(savedNickname);
-          const currentRecovery = recoveryDisplay ? (recoveryDisplay.textContent || "").trim() : "";
-          sharedState.profileCache = {
-            pseudo_id: pseudo,
-            nickname: savedNickname,
-            recovery_code: currentRecovery,
-            identity_state: identityState,
-            votes_available: votesAvailableDisplay ? Number(votesAvailableDisplay.textContent || 0) : null
-          };
-          sharedState.profileAt = Date.now();
-          await refreshPointsSection();
-          window.dispatchEvent(new CustomEvent("impactshop:identity-nickname-updated", {
-            detail: { pseudo_id: pseudo, nickname: savedNickname }
-          }));
-          setStatus("Becenév mentve.");
-          if (nicknameStatus) nicknameStatus.textContent = "Becenév mentve.";
-          nicknameSavedPending = true;
-          saveNicknameBtn.textContent = "Mentve";
-          setTimeout(function(){
-            saveNicknameBtn.textContent = originalLabel;
-          }, 1600);
-        } catch (e) {
-          setStatus("Becenév mentése hiba.", true);
-          if (nicknameStatus) nicknameStatus.textContent = "Hiba történt.";
-        } finally {
-          saveNicknameBtn.disabled = !isIdentityActive();
-          if (!nicknameSavedPending) {
-            saveNicknameBtn.textContent = originalLabel;
-          }
-        }
-      });
-    }
+    if (saveNicknameBtn) saveNicknameBtn.disabled = true;
+    if (nicknameInput) nicknameInput.disabled = true;
 
     if (vacationToggle) {
       vacationToggle.disabled = !isIdentityActive();
@@ -1735,26 +1654,9 @@
       });
     }
 
-    if (referralCopy) {
-      referralCopy.addEventListener("click", async function(){
-        const code = referralCode ? referralCode.textContent.trim() : "";
-        const link = referralLink ? referralLink.textContent.trim() : "";
-        const value = link || code;
-        if (!value || value === "—") {
-          setStatus("Nincs ajánlói kód.", true);
-          return;
-        }
-        try {
-          await navigator.clipboard.writeText(value);
-          setStatus(link ? "Ajánlói link másolva." : "Ajánlói kód másolva.");
-        } catch (e) {
-          setStatus("Másolás sikertelen.", true);
-        }
-      });
-    }
+    if (referralCopy) referralCopy.disabled = true;
 
     setupPopover(pointsInfoTrigger, pointsInfo);
-    setupPopover(referralInfoTrigger, referralInfo);
 
     window.addEventListener("sharity_points_updated", function(event){
       const detail = event && event.detail ? event.detail : {};

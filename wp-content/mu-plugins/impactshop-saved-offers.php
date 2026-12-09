@@ -108,7 +108,7 @@ function impactshop_saved_offers_register_routes(): void
 
 function impactshop_saved_offers_enqueue_assets(): void
 {
-    if (is_admin()) {
+    if (is_admin() || (function_exists('impactshop_identity_is_profile_route') && impactshop_identity_is_profile_route())) {
         return;
     }
 
