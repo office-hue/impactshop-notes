@@ -596,6 +596,23 @@
     "Votre compte a été créé automatiquement ; vos données sont reliées par l'ID pseudo et le code de connexion. Si vous l'avez créé sur un autre appareil, vous pouvez vous connecter ici. Un code de connexion perdu ne peut pas être récupéré sans autre ID vérifié."
   ]
 };
+  var PROFILE_CLARITY_COPY = {
+    'title': ['A profilod', 'Your profile', 'Dein Profil', 'Votre profil'],
+    'active-profile': ['Ezen az eszközön már van profilod. Nem kell regisztrálnod.', 'You already have a profile on this device. No sign-up needed.', 'Du hast auf diesem Gerät schon ein Profil. Du musst dich nicht registrieren.', 'Vous avez déjà un profil sur cet appareil. Pas besoin de vous inscrire.'],
+    'sign-in': ['Már van profilom – belépek', 'I already have a profile – sign in', 'Ich habe schon ein Profil – anmelden', 'J’ai déjà un profil – me connecter'],
+    'profile-id': ['Profilazonosító', 'Profile ID', 'Profil-ID', 'Identifiant de profil'],
+    'no-nickname': ['Nincs beceneved', 'You don’t have a nickname yet', 'Du hast noch keinen Spitznamen', 'Vous n’avez pas encore de pseudo'],
+    'points': ['A pontok mutatják, hogyan haladsz a következő szint felé.', 'Points show your progress towards the next level.', 'Punkte zeigen deinen Fortschritt zur nächsten Stufe.', 'Les points indiquent votre progression vers le niveau suivant.'],
+    'votes': ['Ennyi szavazatot használhatsz fel, amikor szavazol.', 'This is how many votes you can use.', 'So viele Stimmen kannst du abgeben.', 'C’est le nombre de votes que vous pouvez utiliser.'],
+    'other-phone': ['Használnád másik telefonon is?', 'Want to use it on another phone?', 'Willst du es auf einem anderen Handy nutzen?', 'Vous voulez utiliser votre profil sur un autre téléphone ?'],
+    'save-both': ['Mentsd el a profilazonosítódat és a belépési kódodat. Ezzel a kettővel tudsz visszalépni. A belépési kódodat ne küldd el senkinek.', 'Save your profile ID and login code. You need both to sign in again. Never share your login code.', 'Speichere deine Profil-ID und deinen Anmeldecode. Du brauchst beides, um dich erneut anzumelden. Gib deinen Anmeldecode nie weiter.', 'Gardez votre identifiant de profil et votre code de connexion. Il vous faut les deux pour vous reconnecter. Ne partagez jamais votre code.'],
+    'generate-help': ['Ha még nincs kódod, itt készíthetsz egyet. Ha már van, az új kód lecseréli a régit.', 'If you don’t have a code yet, you can create one here. A new code replaces any old one.', 'Wenn du noch keinen Code hast, kannst du hier einen erstellen. Ein neuer Code ersetzt den alten.', 'Si vous n’avez pas encore de code, créez-en un ici. Un nouveau code remplace l’ancien.'],
+    'sign-in-help': ['Írd be a korábbi profilod azonosítóját és belépési kódját. Ha elveszett a kódod, az azonosító önmagában nem elég a belépéshez.', 'Enter your existing profile ID and login code. If you lost your code, the ID alone isn’t enough to sign in.', 'Gib deine bisherige Profil-ID und deinen Anmeldecode ein. Ohne den Code reicht die Profil-ID nicht zum Anmelden.', 'Saisissez l’identifiant et le code de connexion de votre profil. Si vous avez perdu votre code, l’identifiant seul ne suffit pas.'],
+    'nickname-title': ['Hogyan szólítsunk?', 'What should we call you?', 'Wie sollen wir dich nennen?', 'Comment pouvons-nous vous appeler ?'],
+    'nickname-paused': ['Most nem tudsz becenevet módosítani. A meglévő beceneved megmarad.', 'You can’t edit your nickname right now. Your existing nickname stays.', 'Du kannst deinen Spitznamen gerade nicht ändern. Dein bisheriger Spitzname bleibt erhalten.', 'Vous ne pouvez pas modifier votre pseudo pour le moment. Votre pseudo actuel reste inchangé.'],
+    'invite': ['Barát meghívása', 'Invite a friend', 'Freund einladen', 'Inviter un ami'],
+    'invite-paused': ['Most nem elérhető a meghívólink. Egy link egy barátra szól, és a megnyitása önmagában nem ad pontot.', 'The invite link is unavailable right now. One link is for one friend. Opening it alone doesn’t earn points.', 'Der Einladungslink ist gerade nicht verfügbar. Ein Link gilt für eine Person. Das Öffnen des Links allein bringt keine Punkte.', 'Le lien d’invitation est momentanément indisponible. Un lien sert à inviter une personne. L’ouvrir ne rapporte pas de points.']
+  };
   var profileCopySources;
   var PROFILE_STATIC_SELECTORS = [
     '.impactshop-profile-intro > h2', '.impactshop-profile-intro > p',
@@ -635,7 +652,16 @@
   }
 
   function applyProfileCopy() {
-    var language = profileCopyLanguage();
+    var selectedLanguage = profileCopyLanguage();
+    document.querySelectorAll('.impactshop-profile-shell [data-profile-clarity-copy]').forEach(function(el) {
+      var language = selectedLanguage || (isEnglishMode(el) ? 'en' : 'hu');
+      var row = PROFILE_CLARITY_COPY[el.getAttribute('data-profile-clarity-copy')];
+      if (!row) return;
+      var text = row[['hu', 'en', 'de', 'fr'].indexOf(language)];
+      if (el.textContent !== text) el.textContent = text;
+      if (el.lang !== language) el.lang = language;
+    });
+    var language = selectedLanguage;
     if (!language) return; // No new selector: retain the original page behavior.
     var roots = document.querySelectorAll('.impactshop-profile-shell');
     if (roots.length && !document.getElementById('sharity-profile-copy-style')) {
@@ -1134,7 +1160,7 @@
 
   function isManagedUi(el) {
     return el && el.closest && el.closest(
-      '[data-sharity-preferences-managed], [data-sharity-profile-copy], [data-sharity-dynamic-copy], ' +
+      '[data-sharity-preferences-managed], [data-sharity-profile-copy], [data-sharity-dynamic-copy], [data-profile-clarity-copy], ' +
       '.impactshop-profile-shell [data-role="nickname-display"], ' +
       '.impactshop-profile-shell [data-role="pseudo-display"], .impactshop-profile-shell [data-role="recovery-display"], ' +
       '.impactshop-profile-shell [data-role="referral-code"], .impactshop-profile-shell [data-role="referral-link"], ' +
