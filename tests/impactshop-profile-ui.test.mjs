@@ -21,7 +21,10 @@ const render = (url, kind, disabled=false) => execFileSync('php',[resolve(root,'
 const phpCode = input => JSON.parse(execFileSync('php',[resolve(root,'tests/impactshop-profile-code-save.test.php'),'--request'],{encoding:'utf8',input:JSON.stringify(input)}));
 const jyskSuffix = '?jysk_return=1&bridge_target=account&prctx=prctx_fixture&opaque=a+b&opaque=a%20b#impactshop-account-top';
 let browser;
-before(async()=>{browser=await chromium.launch({channel:'chrome',headless:true,proxy:{server:'http://127.0.0.1:9'}});});
+before(async()=>{browser=await chromium.launch({
+  ...(process.env.SHARITY_TEST_CHROMIUM ? {executablePath:process.env.SHARITY_TEST_CHROMIUM} : {channel:'chrome'}),
+  headless:true,proxy:{server:'http://127.0.0.1:9'}
+});});
 after(async()=>{await browser?.close();});
 async function fixture(kind,{url=base+suffix, width=390, height=900, standalone=false, blocked=false, disabled=false, restoreDenied=false, stored, cookies=[], userAgent, touchPoints=0}={}) {
  const context=await browser.newContext({viewport:{width,height},serviceWorkers:'block',...(userAgent?{userAgent}:{})});
@@ -99,12 +102,12 @@ for(const kind of ['legacy','managed']) {
   assert.equal(page.url(),base+suffix);
   assert.equal(f.posts.filter(p=>p.path.endsWith('/selection-intent/complete')).length,1);
   const initialPosts=structuredClone(f.posts), historyLength=await page.evaluate(()=>history.length);
-  await page.evaluate(()=>{window.savedPanel=document.querySelector('.impactshop-identity-panel');window.savedForm=savedPanel.querySelector('[data-role=save-form]');window.savedRestore=savedPanel.querySelector('[data-role=restore-submit]');window.clicked=0;savedRestore.addEventListener('fixture-probe',()=>clicked++);document.querySelector('[data-role=nickname-input]').value='User text';document.querySelector('[data-role=restore-recovery]').value='ABCD1234EFGH';window.returnBefore=document.querySelector('[data-role=save-return]').value;});
+  await page.evaluate(()=>{window.savedPanel=document.querySelector('.impactshop-identity-panel');window.savedForm=savedPanel.querySelector('[data-role=save-form]');window.savedRestore=savedPanel.querySelector('[data-role=restore-submit]');window.clicked=0;savedRestore.addEventListener('fixture-probe',()=>clicked++);document.querySelector('[data-role=restore-pseudo]').value='User text';document.querySelector('[data-role=restore-recovery]').value='ABCD1234EFGH';window.returnBefore=document.querySelector('[data-role=save-return]').value;});
   await switchAll(page);
   await page.locator('#impactshop-profile-strip summary').click();assert.ok((await page.locator('#impactshop-profile-strip details p').textContent()).includes('elszámolást'));
   assert.equal(page.url(),base+suffix);assert.equal(f.navigations.length,1);assert.deepEqual(f.posts,initialPosts);
   assert.deepEqual(await page.evaluate(()=>history.state),{keep:'unaltered'});assert.equal(await page.evaluate(()=>history.length),historyLength);
-  assert.equal(await page.locator('[data-role=nickname-input]').inputValue(),'User text');assert.equal(await page.locator('[data-role=restore-recovery]').inputValue(),'ABCD1234EFGH');
+  assert.equal(await page.locator('[data-role=restore-pseudo]').inputValue(),'User text');assert.equal(await page.locator('[data-role=restore-recovery]').inputValue(),'ABCD1234EFGH');
   assert.equal(await page.evaluate(()=>savedPanel===document.querySelector('.impactshop-identity-panel')&&savedForm===document.querySelector('[data-role=save-form]')&&savedRestore===document.querySelector('[data-role=restore-submit]')&&returnBefore===document.querySelector('[data-role=save-return]').value),true);
   assert.equal(await page.locator('.sharity-action-bar a:visible').count(),8);assert.equal(await page.locator('[data-bar=messages-upcoming]').count(),1);assert.equal(await page.locator('[data-bar=messages-upcoming]').isVisible(),false);
   assert.equal(await page.locator('[data-bar=my-causes]').getAttribute('href'),'https://sharity.hu/sajat-sharity');assert.equal(await page.locator('[data-bar=account]').getAttribute('href'),base+'#impactshop-account-top');

@@ -12,9 +12,10 @@ const require = createRequire(resolve(process.env.USER_CARD_TEST_DEPENDENCIES_RO
 const { chromium } = require('playwright');
 const assets = Object.fromEntries(['overlay', 'core'].map(name => [name, readFileSync(resolve(root,
  'wp-content/mu-plugins/impactshop-identity-panel' + (name === 'overlay' ? '-intl-overlay' : '') + '.js'), 'utf8')]));
-const headings = {hu:'Az impactod egy helyen', en:'Your impact in one place', de:'Dein Impact an einem Ort', fr:'Votre impact en un seul endroit'};
+const headings = {hu:'A profilod', en:'Your profile', de:'Dein Profil', fr:'Votre profil'};
 let browser;
-before(async () => { browser = await chromium.launch({channel:'chrome',headless:true,proxy:{server:'http://127.0.0.1:9'}}); });
+const engine = process.env.SHARITY_TEST_CHROMIUM ? {executablePath:process.env.SHARITY_TEST_CHROMIUM} : {channel:'chrome'};
+before(async () => { browser = await chromium.launch({...engine,headless:true,proxy:{server:'http://127.0.0.1:9'}}); });
 after(async () => { await browser?.close(); });
 
 test('code-save: real HTTP POST/303 chain reaches JYSK without forwarding credentials; unrelated origins stay blocked', async()=>{
@@ -24,7 +25,7 @@ test('code-save: real HTTP POST/303 chain reaches JYSK without forwarding creden
  const rendered=JSON.parse(execFileSync('php',[resolve(root,'tests/impactshop-profile-code-save.test.php'),'--request'],{
   input:JSON.stringify({action:'reveal',url:'https://app.sharity.hu/profil/?jysk_return=1'}),encoding:'utf8'}));
  // This test needs real loopback redirects; the suite's blocked proxy is for mocked HTTP.
- const localBrowser=await chromium.launch({channel:'chrome',headless:true});
+ const localBrowser=await chromium.launch({...engine,headless:true});
  try { for(const allowed of [false,true]) {
   const received=[], violations=[];
   const target=createServer((req,res)=>{received.push({method:req.method,url:req.url});res.setHeader('Content-Type','text/html');res.end('<h1>JYSK fixture</h1>');});
@@ -59,7 +60,7 @@ test('code-save: real HTTP POST/303 chain reaches JYSK without forwarding creden
 async function fixture(language, {legacy = '', core = false, noBar = false, onPost, apiData = {}, beforeLoad, profileData = {}, contract = "2", onProfile, compact = false, initialUrl, pointsData = {points_total:1234,level:{current:'basic'},benefits:{donation_multiplier:1.25,vote_weight_ad:7,discount_percent:12}}, vacationData = {active:false,remaining_activations:2}, viewport = {width:375,height:850}} = {}) {
  const context = await browser.newContext({viewport,serviceWorkers:'block'});
  if (beforeLoad) await context.addInitScript(beforeLoad);
- const page = await context.newPage(); const errors = [], escaped = [], posts = [], navigations = [], navigationRequests = [];
+ const page = await context.newPage(); const errors = [], escaped = [], posts = [], navigations = [], navigationRequests = [], apiRequests = [];
  page.on('pageerror', e => errors.push(e.message));
  await page.route('**/*', async route => {
   const request = route.request(), url = new URL(request.url());
@@ -76,6 +77,7 @@ async function fixture(language, {legacy = '', core = false, noBar = false, onPo
     ${core?'<script src="/fixture/core.js"></script>':''}<script src="/fixture/overlay.js"></script></body></html>`});
   }
   if (core && url.host === 'app.sharity.hu' && url.pathname.startsWith('/wp-json/')) {
+   apiRequests.push(url.pathname);
    let body = {}, status = 200;
    if (request.method() === 'POST') {
     posts.push({path:url.pathname,body:request.postDataJSON()});
@@ -96,7 +98,7 @@ async function fixture(language, {legacy = '', core = false, noBar = false, onPo
  });
  await page.goto(initialUrl || `https://app.sharity.hu/profil/?ui_lang=${language}&ui_currency=GBP${legacy?'&lang='+legacy:''}&return=a%20b%2f~#account`);
  if (!noBar && !compact) await page.waitForFunction(text=>document.querySelector('.impactshop-profile-intro h2')?.textContent===text,headings[language]);
- return {page,context,errors,escaped,posts,navigations,navigationRequests};
+ return {page,context,errors,escaped,posts,navigations,navigationRequests,apiRequests};
 }
 async function finish(f) { assert.deepEqual(f.errors,[]); assert.deepEqual(f.escaped,[]); await f.context.close(); }
 async function settle(page) { await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))); }
@@ -184,8 +186,8 @@ test('code-save: refresh bypasses cached profile and does not report failed or p
 test('four languages with either legacy page language; original markup, fields, return and dynamic state preserved', async () => {
  for (const legacy of ['', 'en']) for (const language of Object.keys(headings)) {
   const f=await fixture(language,{legacy}); const {page}=f;
-  assert.equal(await page.locator('.impactshop-identity-header > h3').textContent(),{hu:'Profilod',en:'Your profile',de:'Dein Profil',fr:'Votre profil'}[language]);
-  assert.equal(await page.locator('[data-role=save-nickname]').textContent(),{hu:'Mentés',en:'Save',de:'Speichern',fr:'Enregistrer'}[language]);
+  assert.equal(await page.locator('[data-profile-clarity-copy="profile-id"]').textContent(),{hu:'Profilazonosító',en:'Profile ID',de:'Profil-ID',fr:'Identifiant de profil'}[language]);
+  assert.equal(await page.locator('[data-profile-clarity-copy="sign-in"]').getAttribute('href'),'#impactshop-signin');
   assert.equal(await page.locator('[data-role=restore-submit]').textContent(),{hu:'Belépés',en:'Sign in',de:'Anmelden',fr:'Se connecter'}[language]);
   assert.equal(await page.locator('[data-role=generate-code]').textContent(),{hu:'Új belépési kód készítése',en:'Create a new login code',de:'Neuen Anmeldecode erstellen',fr:'Créer un nouveau code de connexion'}[language]);
   assert.equal(await page.locator('#impactshop-restore-title button').count(),1);
@@ -196,14 +198,15 @@ test('four languages with either legacy page language; original markup, fields, 
   assert.equal(await page.locator('[data-role=points-info]').isVisible(),false);
   // Deliberately identical to dictionary keys, but these are data, not UI copy.
   await page.evaluate(()=>{
-   for (const role of ['nickname-display','pseudo-display','referral-code','referral-link','account-message']) document.querySelector(`[data-role="${role}"]`).textContent='Profilod';
-   document.querySelector('[data-role=nickname-input]').value='Értesítések';
+   document.querySelector('[data-role=nickname-display]').removeAttribute('data-profile-clarity-copy');
+   for (const role of ['nickname-display','pseudo-display','account-message']) document.querySelector(`[data-role="${role}"]`).textContent='Profilod';
+   document.querySelector('[data-role=restore-pseudo]').value='Értesítések';
    document.querySelector('[data-role=restore-recovery]').value='Mentés';
    const amount=document.createElement('span');amount.id='fixture-money';amount.textContent='1 234,56 Ft';document.querySelector('.impactshop-profile-shell').appendChild(amount);
   });
   await settle(page);
-  for (const role of ['nickname-display','pseudo-display','referral-code','referral-link','account-message']) assert.equal(await page.locator(`[data-role=${role}]`).textContent(),'Profilod');
-  assert.equal(await page.locator('[data-role=nickname-input]').inputValue(),'Értesítések');
+  for (const role of ['nickname-display','pseudo-display','account-message']) assert.equal(await page.locator(`[data-role=${role}]`).textContent(),'Profilod');
+  assert.equal(await page.locator('[data-role=restore-pseudo]').inputValue(),'Értesítések');
   assert.equal(await page.locator('[data-role=restore-recovery]').inputValue(),'Mentés');
   assert.equal(await page.locator('#fixture-money').textContent(),'1 234,56 Ft');
   assert.equal(await page.locator('[data-role=points-total]').textContent(),{hu:'0 pont',en:'Points: 0',de:'Punkte: 0',fr:'Points : 0'}[language]);
@@ -214,7 +217,7 @@ test('repeated local language changes preserve listeners, focus, values, hrefs a
  const f=await fixture('de'); const {page}=f;
  const result=await page.evaluate(async()=>{
   const root=document.querySelector('.impactshop-profile-shell'), bar=document.querySelector('.sharity-action-bar');
-  const button=root.querySelector('[data-role=referral-copy]'), input=root.querySelector('[data-role=nickname-input]');
+  const button=root.querySelector('[data-role=points-info-trigger]'), input=root.querySelector('[data-role=restore-pseudo]');
   let clicked=0;button.addEventListener('click',()=>clicked++);input.value='Mentés';input.focus();
   const hrefs=Array.from(document.querySelectorAll('a'),a=>a.getAttribute('href'));
   for (const language of ['fr','en','hu','de','fr']) {
@@ -223,7 +226,7 @@ test('repeated local language changes preserve listeners, focus, values, hrefs a
    if (root.querySelector('.impactshop-profile-intro h2').lang!==language) throw new Error('stale language');
   }
   button.click();
-  return {clicked,sameButton:button===root.querySelector('[data-role=referral-copy]'),focus:document.activeElement===input,value:input.value,hrefs,after:Array.from(document.querySelectorAll('a'),a=>a.getAttribute('href'))};
+  return {clicked,sameButton:button===root.querySelector('[data-role=points-info-trigger]'),focus:document.activeElement===input,value:input.value,hrefs,after:Array.from(document.querySelectorAll('a'),a=>a.getAttribute('href'))};
  });
  assert.equal(result.clicked,1); assert.equal(result.sameButton,true);assert.equal(result.focus,true);assert.equal(result.value,'Mentés');assert.deepEqual(result.hrefs,result.after);
  await page.locator('#sharity-slc-btn').click(); await page.locator('[data-slc-language=fr]').click();
@@ -235,29 +238,24 @@ test('repeated local language changes preserve listeners, focus, values, hrefs a
  assert.equal(await page.evaluate(()=>new Promise(resolve=>{let n=0;const o=new MutationObserver(rs=>n+=rs.length);o.observe(document.querySelector('.impactshop-profile-shell'),{subtree:true,childList:true,characterData:true,attributes:true});setTimeout(()=>{o.disconnect();resolve(n);},100);})),0);
  await finish(f);
 });
-test('existing core handlers survive copy changes: info toggle, profile refresh and rejected nickname save', async () => {
+test('existing core handlers survive copy changes: keyboard info toggle and profile refresh', async () => {
  const f=await fixture('de',{core:true}); const {page}=f;
  await page.waitForFunction(()=>document.querySelector('[data-role=pseudo-display]').textContent==='abcdef123456');
- await page.locator('[data-role=referral-info-trigger]').focus();
+ await page.locator('[data-role=points-info-trigger]').focus();
  await page.keyboard.press('Enter');
- assert.equal(await page.locator('[data-role=referral-info]').isVisible(),true);
+ assert.equal(await page.locator('[data-role=points-info]').isVisible(),true);
  await page.locator('[data-role=refresh-profile]').click();
- await page.locator('[data-role=nickname-input]').fill('Mentés');
- await page.locator('[data-role=save-nickname]').click();
- await page.waitForFunction(()=>document.querySelector('[data-role=nickname-status]').textContent==='Speichern fehlgeschlagen.');
- assert.equal(await page.locator('[data-role=save-nickname]').textContent(),'Speichern');
- assert.equal(await page.locator('[data-role=save-nickname]').isEnabled(),true);
- assert.ok(f.posts.some(p=>p.path.endsWith('/identity/profile')&&p.body.nickname==='Mentés'&&p.body.pseudo_id==='abcdef123456'));
+ assert.deepEqual(f.posts,[]);
  assert.equal(await page.locator('[data-role=nickname-display]').textContent(),'Profilod');
  await finish(f);
 });
 test('without the new selector legacy EN still works; later selector mounts are localized', async () => {
  const f=await fixture('de',{legacy:'en',noBar:true}); const {page}=f;
- assert.equal(await page.locator('.impactshop-identity-header > h3').textContent(),'Your profile');
+ assert.equal(await page.locator('.impactshop-profile-intro h2').textContent(),'Your profile');
  assert.equal(await page.locator('[data-role=save-username]').getAttribute('placeholder'),'ID');
  await page.evaluate(()=>{const nav=document.createElement('nav');nav.className='sharity-action-bar';nav.setAttribute('data-sharity-preferences-managed','');nav.lang='fr';document.body.appendChild(nav);});
- await page.waitForFunction(()=>document.querySelector('.impactshop-profile-intro h2').textContent==='Votre impact en un seul endroit');
- assert.equal(await page.locator('[data-role=nickname-input]').getAttribute('placeholder'),'p. ex. Anna');
+ await page.waitForFunction(()=>document.querySelector('.impactshop-profile-intro h2').textContent==='Votre profil');
+ assert.equal(await page.locator('[data-profile-clarity-copy="nickname-title"]').textContent(),'Comment pouvons-nous vous appeler ?');
  await finish(f);
 });
 test('unchanged profile design contains longer copy on mobile, landscape and desktop', async () => {
@@ -386,34 +384,25 @@ async function language(page, value) {
 async function active(f) {
  await f.page.waitForFunction(()=>document.querySelector('[data-role=pseudo-display]').textContent==='abcdef123456');await settle(f.page);
 }
-test('nickname save preserves request and success timer; rejected and network failure reset after pending language changes', async()=>{
- for (const outcome of ['success','rejected','network']) {
-  const held=heldPost(), f=await fixture('de',{core:true,onPost:held.handler});const {page}=f;await active(f);
-  await page.evaluate(()=>{window.nicknameEvents=[];window.addEventListener('impactshop:identity-nickname-updated',e=>window.nicknameEvents.push(e.detail));});
-  await page.locator('[data-role=nickname-input]').fill('Profilod! $& <x>');
-  await page.locator('[data-role=save-nickname]').click();await held.pending;await settle(page);
-  assert.equal(await page.locator('[data-role=save-nickname]').textContent(),'Speichern…');
-  assert.equal(await page.locator('[data-role=save-nickname]').isDisabled(),true);
-  await language(page,'fr');
-  assert.equal(await page.locator('[data-role=save-nickname]').textContent(),'Enregistrement…');
-  assert.equal(f.posts.length,1);
-  assert.deepEqual(f.posts[0].body,{pseudo_id:'abcdef123456',nickname:'Profilod! $& <x>'});
-  held.release(outcome==='network'?{abort:true}:outcome==='rejected'?{status:422,body:{message:'Mentés… server detail <x> $&'}}:{body:{nickname:'Profilod! $& <x>'}});
-  await page.waitForFunction(()=>!document.querySelector('[data-role=save-nickname]').disabled);await settle(page);
-  if(outcome==='success') {
-   assert.equal(await page.locator('[data-role=save-nickname]').textContent(),'Enregistré');
-   assert.equal(await page.locator('[data-role=nickname-status]').textContent(),'Pseudo enregistré.');
-   assert.deepEqual(await page.evaluate(()=>window.nicknameEvents),[{pseudo_id:'abcdef123456',nickname:'Profilod! $& <x>'}]);
-   await language(page,'en');assert.equal(await page.locator('[data-role=save-nickname]').textContent(),'Saved');
-   await page.waitForFunction(()=>document.querySelector('[data-role=save-nickname]').textContent==='Save');
-  } else {
-   assert.equal(await page.locator('[data-role=save-nickname]').textContent(),'Enregistrer');
-   assert.equal(await page.locator('[data-role=nickname-status]').textContent(),outcome==='rejected'?"Échec de l'enregistrement.":"Une erreur s'est produite.");
-   if(outcome==='rejected')assert.equal(await page.locator('[data-role=status]').textContent(),'Mentés… server detail <x> $&');
-   assert.deepEqual(await page.evaluate(()=>window.nicknameEvents),[]);
-  }
-  assert.equal(f.posts.length,1);await finish(f);
- }
+test('paused nickname and invitation are honest and never write; keyboard reaches the existing sign-in', async()=>{
+ const f=await fixture('hu',{core:true, profileData:{nickname:'<Anna>'}});const {page}=f;await active(f);
+ assert.equal(await page.locator('[data-role=nickname-display]').textContent(),'<Anna>');
+ assert.equal(await page.locator('[data-role=save-nickname], [data-role=referral-copy]').count(),0);
+ assert.match(await page.locator('[data-profile-clarity-copy="nickname-paused"]').textContent(),/Most nem tudsz/);
+ assert.match(await page.locator('[data-profile-clarity-copy="invite-paused"]').textContent(),/önmagában nem ad pontot/);
+ const signIn=page.locator('[data-profile-clarity-copy="sign-in"]');
+ await signIn.focus();await page.keyboard.press('Enter');
+ assert.equal(new URL(page.url()).hash,'#impactshop-signin');
+ assert.equal(await page.locator('#impactshop-signin [data-role=restore-recovery]').isVisible(),true);
+ assert.equal(await page.locator('[data-role=profile-active-intro]').isVisible(),true);
+ assert.deepEqual(f.posts,[]);
+ assert.equal(f.apiRequests.some(path=>path.endsWith('/pseudo/referral')),false);
+ await finish(f);
+ const pending=await fixture('en',{core:true,profileData:{nickname:null,pseudo_id:'',identity_state:'binding_pending'}});
+ await pending.page.waitForFunction(()=>document.querySelector('[data-role=votes-available]').textContent.includes('progress'));
+ assert.equal(await pending.page.locator('[data-role=profile-active-intro]').isVisible(),false);
+ assert.match(await pending.page.locator('[data-role=nickname-display]').textContent(),/don’t have a nickname/);
+ await finish(pending);
 });
 test('restore validates locally, preserves credentials and resets labels across rejection/network/success navigation', async()=>{
  for(const outcome of ['rejected','network','success']) {

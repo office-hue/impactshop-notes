@@ -1,3 +1,10 @@
+## 2026-12-09 — Sharity Profil érthetőség
+
+Helyi forrás: átrendezett, négynyelvű profil, változatlan belépési és
+kódmentési szerződés. A hibás becenévírás lezárva, a mentett ajánlatok csak
+a profilról levéve. Új névírás és meghívókötés külön függő; telepítés,
+aktiválás és élő elfogadás nem igazolt.
+
 ## 2026-12-08 — Civil Admin Mini szolgáltatáskapcsolat
 
 A WordPress a Mini telepítéshez kötött szolgáltatáskérését csak a meglévő döntési és átadási körben fogadja. Az izolált MySQL 9.5 próba két fiktív NGO-val igazolta, hogy csak a megfelelő ügyhöz tartozó, öt percen belül jóváhagyott revízió adható át. A helyi fixture helyettesítette az operátor erős hitelesítését. A szolgáltatás alapból zárt, telepítés és aktiválás függő. [WordPress-szerződés](docs/sharity-ngo-admin-representation.md#mini-szolgáltatáskapcsolat) · [Mini kliens PR](https://github.com/office-hue/ai-agent/pull/2383)

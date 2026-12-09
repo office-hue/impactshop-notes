@@ -12,7 +12,7 @@ const require = createRequire(resolve(process.env.USER_CARD_TEST_DEPENDENCIES_RO
 const { chromium } = require('playwright');
 const source = readFileSync(resolve(root, 'wp-content/mu-plugins/impactshop-identity-panel.js'), 'utf8');
 let browser;
-before(async () => { browser = await chromium.launch({ channel: 'chrome', headless: true,
+before(async () => { browser = await chromium.launch({ ...(process.env.SHARITY_TEST_CHROMIUM ? {executablePath:process.env.SHARITY_TEST_CHROMIUM} : {channel:'chrome'}), headless: true,
   proxy: { server: 'http://127.0.0.1:9' } }); });
 after(async () => { await browser?.close(); });
 
@@ -29,7 +29,7 @@ async function display(profile) {
         <div class="impactshop-identity-panel" data-rest-base="/wp-json/impact/v1">
           <p data-role="status"></p><p data-role="pseudo-display"></p>
           <p data-role="votes-available">OLD VALUE</p><p data-role="votes-state"></p>
-          <input data-role="nickname-input" disabled>
+          <button data-role="generate-code" disabled></button>
         </div>` });
       return;
     }
@@ -44,7 +44,7 @@ async function display(profile) {
     const result = {
       value: await page.locator('[data-role=votes-available]').textContent(),
       state: await page.locator('[data-role=votes-state]').textContent(),
-      nicknameDisabled: await page.locator('[data-role=nickname-input]').isDisabled(),
+      generateCodeDisabled: await page.locator('[data-role=generate-code]').isDisabled(),
     };
     assert.deepEqual(errors, []);
     assert.ok(methods.every(method => method === 'GET'), 'display fixture must not trigger a mutation');
@@ -59,7 +59,7 @@ for (const value of [0, 53, Number.MAX_SAFE_INTEGER]) {
     const actual = await display({ pseudo_id: 'abcdef123456', identity_state: 'active', votes_available: value });
     assert.equal(actual.value, value.toLocaleString('hu-HU'));
     assert.equal(actual.state, 'A jelenlegi, elkölthető egyenleged.');
-    assert.equal(actual.nicknameDisabled, false);
+    assert.equal(actual.generateCodeDisabled, false);
   });
 }
 for (const value of [null, undefined, true, false, '', '53', -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
@@ -67,7 +67,7 @@ for (const value of [null, undefined, true, false, '', '53', -1, 1.5, Number.MAX
     const actual = await display({ pseudo_id: 'abcdef123456', identity_state: 'active', votes_available: value });
     assert.equal(actual.value, 'Átmenetileg nem elérhető');
     assert.equal(actual.state, 'Az egyenleg most nem érhető el. Próbáld újra később.');
-    assert.equal(actual.nicknameDisabled, false, 'wallet outage must not change identity authority');
+    assert.equal(actual.generateCodeDisabled, false, 'wallet outage must not change identity authority');
   });
 }
 for (const [identity_state, expected] of [
@@ -79,7 +79,7 @@ for (const [identity_state, expected] of [
   test('identity state ' + identity_state + ' keeps its meaning', async () => {
     const actual = await display({ pseudo_id: 'abcdef123456', identity_state, votes_available: 163 });
     assert.equal(actual.value, expected);
-    assert.equal(actual.nicknameDisabled, true);
+    assert.equal(actual.generateCodeDisabled, true);
   });
 }
 test('separate profile contexts cannot reuse another profile balance', async () => {
