@@ -1,5 +1,7 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+A profilfájltól független [becenév írászár](docs/protected-change-records/2026-12-09-profile-nickname-write-fence.md) előfeltétel a #326 éles kiadásához. A staging és éles elfogadás külön nyugta.
+
 A profil elsőként az azonosítót, becenevet, pontokat és szavazatokat mutatja,
 külön magyarázza a belépési kód megőrzését és a korábbi profilba belépést. A
 hibás becenévírás lezárva, a meglévő nevek olvashatók; a meghívókötés működése

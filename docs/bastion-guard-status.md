@@ -1,3 +1,8 @@
+## 2026-12-09 — Profil becenév írászár
+
+Új exact MU-fájl owner-, protected- és SHA-256-bejegyzéssel; a guard
+mechanizmusa és a közös kapcsoló változatlan. A [műveleti rekord](protected-change-records/2026-12-09-profile-nickname-write-fence.md) írja le a külön telepítést és a Profil rollbackje alatti megőrzést.
+
 ## 2026-12-06 — Civil Admin profilközzététel, helyi forrás
 
 A dedikált staging publikációs modul a Bástya meglévő exact-file útját használja. Az új `profile-publication.php` megelőzi a `profile.php` és a betöltő kiadását. A modul alapállapota OFF, a közzétett vetület elkülönített táblába kerül. Rollbackkor kapcsoló OFF, majd a betöltő áll vissza először. A táblát meg kell őrizni. A staging kiadás, a kapcsolók és az API/kártya/iframe smoke eredménye itt még nyitott. [Pontos scope és ellenőrzés](sharity-ngo-admin-representation.md#staging-profilközzététel)
