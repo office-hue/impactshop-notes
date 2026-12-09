@@ -1,5 +1,10 @@
 ## 2026-12-09 — Profil becenév írászár
 
+A staging rollback/újrakiadás alatt az elkülönített írászár és a
+safe-disable=1 végig megmaradt. Az éles webes betöltést a fence saját,
+cookie nélküli natív AJAX-nyugtája igazolhatja a pontos Bástya readback
+mellett; a forrás és a telepített állapot külön bizonyíték.
+
 Új exact MU-fájl owner-, protected- és SHA-256-bejegyzéssel; a guard
 mechanizmusa és a közös kapcsoló változatlan. A [műveleti rekord](protected-change-records/2026-12-09-profile-nickname-write-fence.md) írja le a külön telepítést és a Profil rollbackje alatti megőrzést.
 

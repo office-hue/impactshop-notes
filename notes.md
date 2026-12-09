@@ -1,5 +1,10 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+A #329 staging restore → reapply PASS; a három kísérő fájl és a
+safe-disable=1 változatlan. Elkülönített, személyes session nélküli
+[webes proof](docs/protected-change-records/2026-12-09-profile-nickname-write-fence.md#webes-betöltési-próba-személyes-munkamenet-nélkül)
+kell a #326 éles kiadása előtt.
+
 A #329 izolált, aktív Mini régi/új/régi rollback-próbája PASS. A staging
 preflight elavult config-lenyomatok miatt 0 WordPress-írással megállt.
 A [hash-szinkron](docs/protected-change-records/2026-12-09-profile-nickname-write-fence.md#protected-hash-szinkron-a-329-után)
