@@ -1,5 +1,9 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+A #326 Mini-próbája igazolta a pontos felületi visszaállító jelöltet. Az
+alternatív verzió forrása csak szükség esetén kerülhet a normál kiadási útra;
+ez nem telepítési nyugta.
+
 Helyi forrás: átrendezett, négynyelvű profil, változatlan belépési és
 kódmentési szerződés. A hibás becenévírás lezárva, a mentett ajánlatok csak
 a profilról levéve. Új névírás és meghívókötés külön függő; telepítés,

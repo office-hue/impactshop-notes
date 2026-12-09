@@ -1553,6 +1553,11 @@ function impactshop_identity_panel_shortcode(): string
     $html .= '<p class="impactshop-identity-hint" data-role="greeting"></p>';
     $html .= '<p class="impactshop-identity-hint" data-role="account-message"></p>';
     $html .= '</div>';
+    $html .= '<div class="impactshop-identity-block impactshop-identity-push" data-role="push-section" hidden>';
+    $html .= '<h4>Értesítések</h4>';
+    $html .= '<p class="impactshop-identity-hint">A profil üzeneteket pushban is elküldjük (ha engedélyezed).</p>';
+    $html .= '<div class="impactshop-identity-row"><button type="button" data-role="push-toggle">Értesítések bekapcsolása</button></div>';
+    $html .= '<p class="impactshop-identity-hint" data-role="push-status"></p></div>';
     $html .= '<div class="impactshop-identity-block">';
     $html .= '<h4 data-profile-clarity-copy="profile-id">Profilazonosító</h4>';
     $html .= '<div class="impactshop-identity-row">';
@@ -1560,6 +1565,29 @@ function impactshop_identity_panel_shortcode(): string
     $html .= '<button type="button" data-role="copy-pseudo">Másolás</button>';
     $html .= '<button type="button" data-role="refresh-profile">Adatok frissítése</button>';
     $html .= '</div>';
+    $html .= '</div>';
+    $html .= '<div class="impactshop-identity-block">';
+    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="generate-help">Ha még nincs kódod, itt készíthetsz egyet. Ha már van, az új kód lecseréli a régit.</p>';
+    $html .= '<div class="impactshop-identity-row">';
+    $html .= '<button type="button" data-role="generate-code" data-code-confirm="Új belépési kód készül. Ha volt korábbi kódod, az érvénytelenné válik. Folytatod?">Új belépési kód készítése</button>';
+    $html .= '</div></div>';
+    $html .= '<div class="impactshop-identity-save">';
+    $html .= '<h4 data-profile-clarity-copy="other-phone">Használnád másik telefonon is?</h4>';
+    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="save-both">Mentsd el a profilazonosítódat és a belépési kódodat. Ezzel a kettővel tudsz visszalépni. A belépési kódodat ne küldd el senkinek.</p>';
+    $html .= '<label class="impactshop-identity-save__label">Meglévő belépési kód mentése (opcionális)</label>';
+    $html .= '<form class="impactshop-identity-row" data-role="save-form" method="post" action="' . esc_url(home_url('/')) . '" autocomplete="on">';
+    $html .= '<input type="hidden" name="impactshop_identity_save_intent" value="1" />';
+    $html .= '<input type="hidden" name="impactshop_identity_code_save_contract" value="2" />';
+    $html .= '<input type="hidden" name="impactshop_identity_return" data-role="save-return" value="' . esc_attr($current_url) . '" />';
+    $html .= '<input type="text" name="username" data-role="save-username" autocomplete="username" placeholder="Azonosító" value="' . $pseudo_id . '" />';
+    $html .= '<input type="password" name="password" data-role="save-password" autocomplete="current-password" placeholder="Belépési kód" value="" />';
+    $html .= '<button type="submit" data-role="save-password-manager">Mentés</button>';
+    $html .= '</form>';
+    $html .= '<p class="impactshop-identity-hint">A böngésző felajánlhatja a mentést.</p>';
+    $html .= '</div>';
+    $html .= '<div class="impactshop-identity-block">';
+    $html .= '<h4 data-profile-clarity-copy="nickname-title">Hogyan szólítsunk?</h4>';
+    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="nickname-paused">Most nem tudsz becenevet módosítani. A meglévő beceneved megmarad.</p>';
     $html .= '</div>';
     $html .= '<div class="impactshop-identity-block impactshop-identity-points" data-role="points-section" hidden>';
     $html .= '<h4>Szinted és pontjaid</h4>';
@@ -1587,48 +1615,6 @@ function impactshop_identity_panel_shortcode(): string
     $html .= '<strong data-role="votes-available">' . (isset($profile['votes_available']) ? esc_html((string) $profile['votes_available']) : (($profile['identity_state'] ?? '') === 'active' ? 'Átmenetileg nem elérhető' : 'Belépés szükséges')) . '</strong>';
     $html .= '<p class="impactshop-identity-hint" data-role="votes-state"></p>';
     $html .= '</div>';
-    $html .= '<div class="impactshop-identity-save">';
-    $html .= '<h4 data-profile-clarity-copy="other-phone">Használnád másik telefonon is?</h4>';
-    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="save-both">Mentsd el a profilazonosítódat és a belépési kódodat. Ezzel a kettővel tudsz visszalépni. A belépési kódodat ne küldd el senkinek.</p>';
-    $html .= '<label class="impactshop-identity-save__label">Meglévő belépési kód mentése (opcionális)</label>';
-    $html .= '<form class="impactshop-identity-row" data-role="save-form" method="post" action="' . esc_url(home_url('/')) . '" autocomplete="on">';
-    $html .= '<input type="hidden" name="impactshop_identity_save_intent" value="1" />';
-    $html .= '<input type="hidden" name="impactshop_identity_code_save_contract" value="2" />';
-    $html .= '<input type="hidden" name="impactshop_identity_return" data-role="save-return" value="' . esc_attr($current_url) . '" />';
-    $html .= '<input type="text" name="username" data-role="save-username" autocomplete="username" placeholder="Azonosító" value="' . $pseudo_id . '" />';
-    $html .= '<input type="password" name="password" data-role="save-password" autocomplete="current-password" placeholder="Belépési kód" value="" />';
-    $html .= '<button type="submit" data-role="save-password-manager">Mentés</button>';
-    $html .= '</form>';
-    $html .= '<p class="impactshop-identity-hint">A böngésző felajánlhatja a mentést.</p>';
-    $html .= '</div>';
-    $html .= '<div class="impactshop-identity-block">';
-    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="generate-help">Ha még nincs kódod, itt készíthetsz egyet. Ha már van, az új kód lecseréli a régit.</p>';
-    $html .= '<div class="impactshop-identity-row">';
-    $html .= '<button type="button" data-role="generate-code" data-code-confirm="Új belépési kód készül. Ha volt korábbi kódod, az érvénytelenné válik. Folytatod?">Új belépési kód készítése</button>';
-    $html .= '</div></div>';
-    $html .= '<div class="impactshop-identity-restore" id="impactshop-signin" tabindex="-1">';
-    $html .= '<h4 id="impactshop-restore-title">Belépés meglévő fiókba <button type="button" class="impactshop-identity-info-trigger" aria-describedby="impactshop-signin-help">i</button></h4>';
-    $html .= '<p id="impactshop-signin-help" class="impactshop-identity-hint" data-profile-clarity-copy="sign-in-help">Írd be a korábbi profilod azonosítóját és belépési kódját. Ha elveszett a kódod, az azonosító önmagában nem elég a belépéshez.</p>';
-    $html .= '<label class="impactshop-identity-restore__label">Azonosító</label>';
-    $html .= '<input type="text" name="impactshop_restore_pseudo" data-role="restore-pseudo" autocomplete="username" placeholder="Azonosító" />';
-    $html .= '<label class="impactshop-identity-restore__label">Belépési kód</label>';
-    $html .= '<input type="password" name="impactshop_restore_recovery" data-role="restore-recovery" autocomplete="current-password" placeholder="Belépési kód" />';
-    $html .= '<button type="button" data-role="restore-submit">Belépés</button>';
-    $html .= '<p class="impactshop-identity-hint" data-role="restore-status"></p>';
-    $html .= '</div>';
-    $html .= '<div class="impactshop-identity-block">';
-    $html .= '<h4 data-profile-clarity-copy="nickname-title">Hogyan szólítsunk?</h4>';
-    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="nickname-paused">Most nem tudsz becenevet módosítani. A meglévő beceneved megmarad.</p>';
-    $html .= '</div>';
-    $html .= '<div class="impactshop-identity-block impactshop-identity-referral">';
-    $html .= '<h4 data-profile-clarity-copy="invite">Barát meghívása</h4>';
-    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="invite-paused">Most nem elérhető a meghívólink. Egy link egy barátra szól, és a megnyitása önmagában nem ad pontot.</p>';
-    $html .= '</div>';
-    $html .= '<div class="impactshop-identity-block impactshop-identity-push" data-role="push-section" hidden>';
-    $html .= '<h4>Értesítések</h4>';
-    $html .= '<p class="impactshop-identity-hint">A profil üzeneteket pushban is elküldjük (ha engedélyezed).</p>';
-    $html .= '<div class="impactshop-identity-row"><button type="button" data-role="push-toggle">Értesítések bekapcsolása</button></div>';
-    $html .= '<p class="impactshop-identity-hint" data-role="push-status"></p></div>';
     $html .= '<div class="impactshop-identity-block impactshop-identity-history">';
     $html .= '<h4>Legutóbbi aktivitás</h4>';
     $html .= '<ul class="impactshop-identity-list" data-role="points-history"></ul>';
@@ -1641,6 +1627,10 @@ function impactshop_identity_panel_shortcode(): string
     $html .= '<button type="button" data-role="vacation-toggle">Szabadság mód</button>';
     $html .= '</div>';
     $html .= '</div>';
+    $html .= '<div class="impactshop-identity-block impactshop-identity-referral">';
+    $html .= '<h4 data-profile-clarity-copy="invite">Barát meghívása</h4>';
+    $html .= '<p class="impactshop-identity-hint" data-profile-clarity-copy="invite-paused">Most nem elérhető a meghívólink. Egy link egy barátra szól, és a megnyitása önmagában nem ad pontot.</p>';
+    $html .= '</div>';
     $html .= '<div class="impactshop-identity-block impactshop-identity-badges" data-role="badges-section">';
     $html .= '<h4>Legacy Wall</h4>';
     $html .= '<div class="impactshop-identity-badge-list" data-role="legacy-badges"></div>';
@@ -1652,6 +1642,16 @@ function impactshop_identity_panel_shortcode(): string
     $html .= '<span data-role="herowall-tier">—</span>';
     $html .= '<span data-role="herowall-points">—</span>';
     $html .= '</div>';
+    $html .= '</div>';
+    $html .= '<div class="impactshop-identity-restore" id="impactshop-signin" tabindex="-1">';
+    $html .= '<h4 id="impactshop-restore-title">Belépés meglévő fiókba <button type="button" class="impactshop-identity-info-trigger" aria-describedby="impactshop-signin-help">i</button></h4>';
+    $html .= '<p id="impactshop-signin-help" class="impactshop-identity-hint" data-profile-clarity-copy="sign-in-help">Írd be a korábbi profilod azonosítóját és belépési kódját. Ha elveszett a kódod, az azonosító önmagában nem elég a belépéshez.</p>';
+    $html .= '<label class="impactshop-identity-restore__label">Azonosító</label>';
+    $html .= '<input type="text" name="impactshop_restore_pseudo" data-role="restore-pseudo" autocomplete="username" placeholder="Azonosító" />';
+    $html .= '<label class="impactshop-identity-restore__label">Belépési kód</label>';
+    $html .= '<input type="password" name="impactshop_restore_recovery" data-role="restore-recovery" autocomplete="current-password" placeholder="Belépési kód" />';
+    $html .= '<button type="button" data-role="restore-submit">Belépés</button>';
+    $html .= '<p class="impactshop-identity-hint" data-role="restore-status"></p>';
     $html .= '</div>';
     $html .= '<p class="impactshop-identity-status" data-role="status" role="status" aria-live="polite"></p>';
     $html .= '</div></div>';
@@ -1823,6 +1823,7 @@ function impactshop_identity_panel_register_assets(): void
 .impactshop-identity-save { margin-top: 14px; padding: 12px; border: 2px dashed #171421; border-radius: 14px; background: #f7f1ff; }
 .impactshop-identity-save__label { display: block; font-weight: 600; margin-bottom: 6px; }
 .impactshop-identity-restore { margin-top: 18px; padding-top: 12px; border-top: 2px solid #171421; display: grid; gap: 10px; }
+.impactshop-profile-shell .impactshop-identity-restore [data-role="restore-submit"] { scroll-margin-block-start: 2rem; }
 .impactshop-identity-restore h4 { margin: 0; font-size: 16px; font-weight: 700; }
 .impactshop-identity-restore__label { display: block; font-weight: 600; }
 .impactshop-identity-block { margin-top: 18px; }
