@@ -1,5 +1,9 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+A #329 már főágon van, az aktív izolált rollback-próba PASS. A staging
+telepítés a hash-jegyzék eltérése miatt a WordPress-írás előtt megállt;
+a lenyomatjavítás forrás-only. Élesítés és staging rollback-readback függő.
+
 Külön, kizárólag becenévmentést lezáró forrásjelölt készült a #326
 biztonságos visszaállításához. A közös védelem változatlan.
 

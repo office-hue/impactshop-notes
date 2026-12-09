@@ -1,5 +1,10 @@
 ## 2026-12-09 — Sharity Profil érthetőség
 
+A #329 izolált, aktív Mini régi/új/régi rollback-próbája PASS. A staging
+preflight elavult config-lenyomatok miatt 0 WordPress-írással megállt.
+A [hash-szinkron](docs/protected-change-records/2026-12-09-profile-nickname-write-fence.md#protected-hash-szinkron-a-329-után)
+nem változtat runtime-ot; a staging fájl-visszaállítás külön nyugtára vár.
+
 A profilfájltól független [becenév írászár](docs/protected-change-records/2026-12-09-profile-nickname-write-fence.md) előfeltétel a #326 éles kiadásához. A staging és éles elfogadás külön nyugta.
 
 A profil elsőként az azonosítót, becenevet, pontokat és szavazatokat mutatja,
