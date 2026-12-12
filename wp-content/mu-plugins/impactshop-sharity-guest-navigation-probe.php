@@ -11,7 +11,8 @@ if (!defined('ABSPATH')) {
 final class ImpactShop_Sharity_Guest_Navigation_Probe
 {
     private const PREFIX = 'https://app.sharity.hu/impactshop-staging/wp-json/sharity-test/v1/guest-navigation/';
-    private const CHALLENGE_DIGEST = '3db434da46f2cf16e0c064870e83132ecf1f96acc664b9b71d321844c0b7b74b';
+    private const FLAGS_LOG = '/home/sharityh/tmp/sharity-guest-navigation-flags-20261212/request-flags.log';
+    private const CHALLENGE_DIGEST = '91a6008cdb1bdf4166fffe8721f886ed8039b1c24450e9f67d5502f96e4ef94e';
 
     public static function register(): void
     {
@@ -52,6 +53,9 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
             'prefetch' => $request->get_header('purpose') !== null
                 || $request->get_header('sec-purpose') !== null || $request->get_header('x-purpose') !== null,
         ];
+        if ($hop === 'start' && $seen['get']) {
+            self::recordStart($seen);
+        }
         if (!$seen['get'] || $seen['prefetch']) {
             return self::response(204);
         }
@@ -71,6 +75,26 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
             'first' => ['get' => true, 'navigate' => true, 'document' => true, 'activation' => true, 'prefetch' => false],
             'second' => $seen,
         ]);
+    }
+
+    private static function recordStart(array $seen): void
+    {
+        if (is_link(self::FLAGS_LOG) || !is_file(self::FLAGS_LOG) || (@fileperms(self::FLAGS_LOG) & 0777) !== 0600) {
+            return;
+        }
+        $entry = sprintf("SHARITY_NAV_START get=%d navigate=%d document=%d activation=%d prefetch=%d\n",
+            $seen['get'], $seen['navigate'], $seen['document'], $seen['activation'], $seen['prefetch']);
+        $stream = @fopen(self::FLAGS_LOG, 'r+b');
+        if ($stream === false) {
+            return;
+        }
+        try {
+            if (@flock($stream, LOCK_EX) && fseek($stream, 0, SEEK_END) === 0 && ftell($stream) < 32 * strlen($entry)) {
+                @fwrite($stream, $entry);
+            }
+        } finally {
+            fclose($stream);
+        }
     }
 
     private static function response(int $code, ?array $data = null, ?string $location = null): WP_REST_Response

@@ -1,3 +1,7 @@
+## 2026-12-12 — Natív ChatGPT visszaolvasási delta
+
+A korábbi natív start 204 kiváltó jele függőben. A saját staging mérő öt booleános origin nyugtája a következő kontrollált egykattintásos próbához készül.
+
 ## 2026-12-12 — Natív ChatGPT HTTPS navigációs próba
 
 A natív ChatGPT HTTPS mérő egyfájlos forrásjelölt, elkülönített staging és fiktív adatok. A tényleges egy kattintás és a rollback külön műveleti nyugta.
