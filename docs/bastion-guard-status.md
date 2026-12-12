@@ -12,6 +12,10 @@ mechanizmusa és a közös kapcsoló változatlan. A [műveleti rekord](protecte
 
 A dedikált staging publikációs modul a Bástya meglévő exact-file útját használja. Az új `profile-publication.php` megelőzi a `profile.php` és a betöltő kiadását. A modul alapállapota OFF, a közzétett vetület elkülönített táblába kerül. Rollbackkor kapcsoló OFF, majd a betöltő áll vissza először. A táblát meg kell őrizni. A staging kiadás, a kapcsolók és az API/kártya/iframe smoke eredménye itt még nyitott. [Pontos scope és ellenőrzés](sharity-ngo-admin-representation.md#staging-profilközzététel)
 
+## 2026-12-12 — Sharity Business Agent vendéglink
+
+Egy új MU fájl, alapból OFF. A meglévő affiliate runtime és a Bástya közös forrása/jegyzéke érintetlen. Az új fájl kiadási védelme a meglévő exact-file út: absent előállapot, saját SHA és manifest, PHP lint, 0444 readback, szükség esetén hash-kötött visszaút az eredeti hiányra. A staging/prod művelet külön engedélyezendő. Részletek: [Vision Express vendéglink](protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
+
 ## 2026-12-04 — Civil Admin staging profilpiszkozat
 
 A staging próbához az új `wp-content/mu-plugins/sharity-ngo-admin/profile.php` a meglévő Bástya egyfájlos útjára kerül. Az első kiadás az új fájlnál hiányt, a betöltőnél a visszaolvasott előző hash-t várja. Visszaállításkor a betöltő kerül vissza előbb. A verziózott piszkozat tábla visszaállításkor megmarad. A kiadott állapotot a release ID, a fájlhash és az OFF HTTPS-visszaolvasás igazolja a tényleges staging művelet után.
