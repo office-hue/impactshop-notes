@@ -11,3 +11,9 @@ Az új MU fájl mellett a `docs/bastion-guard-status.md` csak a saját kiadási 
 ## Rollback
 
 A meglévő exact-file kiadás az eredeti hiányt ellenőrzi és a saját manifestben rögzíti. A próba után az előző hiányra kell visszaállítani a fájlt az aktuális SHA ellenőrzésével. A befejezést a natív manifest és a fizikai hiány egyezése igazolja.
+
+## Az első kérés diagnosztikai nyugtája
+
+A korábbi natív kattintás első kérése 204-gyel zárult, a pontos navigációs jel nem maradt a hozzáférési naplóban. Az új delta az érvényes, kanonikus, staging `start` GET öt logikai mezőjét rögzíti az eredeti elágazás előtt. A passzív GET és az előtöltés eredménye változatlan. HEAD, hamis kulcs, alias, másik host vagy lejárt mérő nem ír nyugtát.
+
+A privát, saját Bástya release-könyvtárban az operátor a kattintás előtt egy üres normál `0600` `request-flags.log` fájlt készít elő. A plugin csak létező nem szimbolikus fájlba ír, fájlzár alatt legfeljebb 32 rövid sort. Egy sor állandó markerből és öt booleánból áll. A nyugtában nincs időbélyeg, URL, kulcs, IP, cookie vagy nyers fejléc. Az origin kéréssorrend és a szűk műveleti sáv adja a korrelációt. WordPress-opció, adatbázis, guard vagy hitelesítési feltétel nem változik. A Bástya rollback után az eldobható log és privát locator takarításra kerül; az érték nélküli kivonat és a release-manifest megmarad.
