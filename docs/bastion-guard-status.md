@@ -12,6 +12,10 @@ mechanizmusa és a közös kapcsoló változatlan. A [műveleti rekord](protecte
 
 A dedikált staging publikációs modul a Bástya meglévő exact-file útját használja. Az új `profile-publication.php` megelőzi a `profile.php` és a betöltő kiadását. A modul alapállapota OFF, a közzétett vetület elkülönített táblába kerül. Rollbackkor kapcsoló OFF, majd a betöltő áll vissza először. A táblát meg kell őrizni. A staging kiadás, a kapcsolók és az API/kártya/iframe smoke eredménye itt még nyitott. [Pontos scope és ellenőrzés](sharity-ngo-admin-representation.md#staging-profilközzététel)
 
+## 2026-12-12 — Natív HTTPS navigációs próba
+
+Az új staging-only MU mérő legfeljebb 600 másodpercig ad belső bool-nyugtát. A meglévő exact-file Bástya védi az absent előállapotot, SHA/0444/lint visszaolvasást és a hiányra visszaállítást. A közös guard és a forgalmi kód változatlan. [Próba és visszaállítás](protected-change-records/2026-12-12-sharity-native-navigation-probe.md).
+
 ## 2026-12-12 — Sharity Business Agent vendéglink
 
 Egy új MU fájl, alapból OFF. A meglévő affiliate runtime és a Bástya közös forrása/jegyzéke érintetlen. Az új fájl kiadási védelme a meglévő exact-file út: absent előállapot, saját SHA és manifest, PHP lint, 0444 readback, szükség esetén hash-kötött visszaút az eredeti hiányra. A staging/prod művelet külön engedélyezendő. Részletek: [Vision Express vendéglink](protected-change-records/2026-12-12-sharity-guest-visionexpress.md).

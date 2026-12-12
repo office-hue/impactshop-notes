@@ -1,3 +1,7 @@
+## 2026-12-12 — Natív ChatGPT HTTPS navigációs próba
+
+A natív ChatGPT HTTPS mérő egyfájlos forrásjelölt, elkülönített staging és fiktív adatok. A tényleges egy kattintás és a rollback külön műveleti nyugta.
+
 ## 2026-12-12 — Sharity vendéglink
 
 Vision Express vendégút, default OFF forrásjelölt. Az olvasó offer út, a lejáró jóváhagyáshoz kötött navigáció és az érintetlen pénzügyi olvasó szintetikus ellenőrzése sikerült. Staging, Business Agent HTTPS, partneri csatornaengedély és a Hub bekötése függőben.

@@ -1,3 +1,7 @@
+## 2026-12-12 — Natív ChatGPT HTTPS navigációs próba
+
+Egy rövid életű staging-only mérő ellenőrzi az egyetlen natív ChatGPT-kattintás két belső HTTPS lépésének jeleit. [Próba és visszaállítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md).
+
 ## 2026-12-12 — Sharity vendéglink, Vision Express
 
 A Business Agent egyetlen ajánlatához elkészült az alapból kikapcsolt WordPress vendégút. Az olvasó offer út aktív NGO-hoz és aktuális partneri jóváhagyáshoz ad friss Sharity-linket. A két navigációs lépés ugyanazt a jóváhagyást használja, a második tartós SAT1-visszaolvasással. [Szerződés, staging és rollback](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
