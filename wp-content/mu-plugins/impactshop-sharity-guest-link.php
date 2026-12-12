@@ -12,6 +12,7 @@ final class ImpactShop_Sharity_Guest_Link
 {
     private const ROUTE = 'sharity/v1/shopping/guest-visionexpress';
     private const OPTION = 'impactshop_sharity_guest_visionexpress_v1';
+    private const MERCHANT_DOMAIN = 'www.visionexpress.hu';
     private const MERCHANT = 'https://www.visionexpress.hu/';
     private const PLACEMENT = 'sharity-business-agent-guest-v1';
     private const CIPHER = 'aes-256-gcm';
@@ -20,6 +21,11 @@ final class ImpactShop_Sharity_Guest_Link
 
     public static function register(): void
     {
+        register_rest_route('sharity/v1', '/shopping/guest-visionexpress/offer/(?P<ngoId>[1-9][0-9]{0,9})', [
+            'methods' => 'GET, HEAD',
+            'callback' => [self::class, 'offer'],
+            'permission_callback' => '__return_true',
+        ]);
         foreach (['start', 'continue'] as $phase) {
             register_rest_route('sharity/v1', '/shopping/guest-visionexpress/' . $phase . '/(?P<choice>[A-Za-z0-9_-]{80,256})', [
                 'methods' => 'GET, HEAD',
@@ -29,24 +35,39 @@ final class ImpactShop_Sharity_Guest_Link
         }
     }
 
-    /** Server-only issuer for the already confirmed, approved NGO. No public mint endpoint. */
-    public static function issue(string $ngoId): ?string
+    /** Public first-party offer lookup. Issuing the URL does not activate or record a click. */
+    public static function offer(WP_REST_Request $request): WP_REST_Response
     {
-        $binding = self::binding();
-        if ($binding === null) {
+        if (!self::querylessGet($request)) {
+            return self::response(204);
+        }
+        $offer = self::issue((string) ($request->get_url_params()['ngoId'] ?? ''));
+        return $offer === null ? self::response(204) : self::response(200, null, $offer);
+    }
+
+    private static function issue(string $ngoId): ?array
+    {
+        $review = self::review();
+        if ($review === null) {
             return null;
         }
         $base = self::baseUrl();
         $key = self::key($base);
-        if ($key === null || !self::activeNgo($ngoId)) {
+        $ngo = $key === null ? null : self::activeNgo($ngoId);
+        $expires = min(time() + self::LINK_SECONDS, $review['expiresAt']);
+        if ($ngo === null || $expires <= time()) {
             return null;
         }
         $choice = self::seal([
             'ngo' => $ngoId,
-            'binding' => self::fingerprint($binding),
-            'until' => time() + self::LINK_SECONDS,
+            'binding' => self::fingerprint($review),
+            'until' => $expires,
         ], 'start', $key);
-        return $choice === null ? null : $base . '/start/' . $choice;
+        return $choice === null ? null : $ngo + [
+            'merchantDomain' => self::MERCHANT_DOMAIN,
+            'issuedUrl' => $base . '/start/' . $choice,
+            'expiresAt' => gmdate('Y-m-d\TH:i:s\Z', $expires),
+        ];
     }
 
     public static function start(WP_REST_Request $request): WP_REST_Response
@@ -64,29 +85,30 @@ final class ImpactShop_Sharity_Guest_Link
         if (!self::activatedNavigation($request)) {
             return self::response(204);
         }
-        $binding = self::binding();
-        if ($binding === null) {
+        $review = self::review();
+        if ($review === null) {
             return self::response(204);
         }
         $base = self::baseUrl();
         $key = self::key($base);
         $token = (string) ($request->get_url_params()['choice'] ?? '');
         $choice = $key === null ? null : self::open($token, $phase, $key);
-        if ($choice === null || $choice['binding'] !== self::fingerprint($binding)
-            || !self::activeNgo($choice['ngo'])) {
+        if ($choice === null || $choice['binding'] !== self::fingerprint($review)
+            || $choice['until'] > $review['expiresAt'] || self::activeNgo($choice['ngo']) === null) {
             return self::response(204);
         }
         if ($phase === 'start') {
             $choice['until'] = min($choice['until'], time() + self::HANDOFF_SECONDS);
             $choice['nonce'] = bin2hex(random_bytes(16));
             $handoff = self::seal($choice, 'continue', $key);
-            return $handoff === null ? self::response(503) : self::response(303, $base . '/continue/' . $handoff);
+            return $handoff === null || $choice['until'] <= time()
+                ? self::response(204) : self::response(303, $base . '/continue/' . $handoff);
         }
-        $affiliate = self::persist($choice, $binding, $key);
+        $affiliate = self::persist($choice, $review, $key);
         return $affiliate === null ? self::response(503) : self::response(302, $affiliate);
     }
 
-    private static function activatedNavigation(WP_REST_Request $request): bool
+    private static function querylessGet(WP_REST_Request $request): bool
     {
         return is_ssl()
             && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
@@ -94,22 +116,27 @@ final class ImpactShop_Sharity_Guest_Link
             && $request->get_method() === 'GET'
             && $request->get_query_params() === []
             && $request->get_body() === ''
+            && $request->get_header('x-http-method-override') === null;
+    }
+
+    private static function activatedNavigation(WP_REST_Request $request): bool
+    {
+        return self::querylessGet($request)
             && $request->get_header('sec-fetch-mode') === 'navigate'
             && $request->get_header('sec-fetch-dest') === 'document'
             && $request->get_header('sec-fetch-user') === '?1'
             && $request->get_header('purpose') === null
             && $request->get_header('sec-purpose') === null
-            && $request->get_header('x-purpose') === null
-            && $request->get_header('x-http-method-override') === null;
+            && $request->get_header('x-purpose') === null;
     }
 
-    private static function response(int $status, ?string $location = null): WP_REST_Response
+    private static function response(int $status, ?string $location = null, ?array $data = null): WP_REST_Response
     {
         $headers = ['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer'];
         if ($location !== null) {
             $headers['Location'] = $location;
         }
-        return new WP_REST_Response(null, $status, $headers);
+        return new WP_REST_Response($data, $status, $headers);
     }
 
     private static function baseUrl(): ?string
@@ -123,30 +150,39 @@ final class ImpactShop_Sharity_Guest_Link
     }
 
     /** This single option is populated with the reviewed canonical action binding only after approval. */
-    private static function binding(): ?array
+    private static function review(): ?array
     {
-        $base = get_option(self::OPTION, '');
-        if (!is_string($base) || $base === '' || !function_exists('impactshop_sharity_affiliate_enabled')
+        $review = get_option(self::OPTION, null);
+        if (!is_array($review) || count($review) !== 3 || !is_string($review['dognetBase'] ?? null)
+            || !is_string($review['revision'] ?? null) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/D', $review['revision'])
+            || !is_int($review['expiresAt'] ?? null) || $review['expiresAt'] <= time()
+            || !function_exists('impactshop_sharity_affiliate_enabled')
             || !impactshop_sharity_affiliate_enabled()) {
             return null;
         }
-        $binding = impactshop_shopping_dognet_binding(['dognet_base' => $base, 'site' => self::MERCHANT], self::MERCHANT);
-        return ($binding['cid'] ?? null) === '223' && $binding['chid'] === '26081' ? $binding : null;
+        $binding = impactshop_shopping_dognet_binding(
+            ['dognet_base' => $review['dognetBase'], 'site' => self::MERCHANT],
+            self::MERCHANT
+        );
+        return ($binding['cid'] ?? null) === '223' && $binding['chid'] === '26081'
+            ? ['binding' => $binding, 'revision' => $review['revision'], 'expiresAt' => $review['expiresAt']]
+            : null;
     }
 
-    private static function fingerprint(array $binding): string
+    private static function fingerprint(array $review): string
     {
-        return hash('sha256', http_build_query($binding + ['url' => self::MERCHANT], '', '&', PHP_QUERY_RFC3986));
+        return hash('sha256', json_encode([$review, self::MERCHANT], JSON_UNESCAPED_SLASHES));
     }
 
     private static function key(?string $base): ?string
     {
-        if ($base === null || !function_exists('impactshop_sharity_affiliate_secret')
-            || !function_exists('openssl_encrypt') || !function_exists('openssl_decrypt')) {
+        if ($base === null || !function_exists('openssl_encrypt') || !function_exists('openssl_decrypt')
+            || !defined('AUTH_KEY') || !is_string(AUTH_KEY) || strlen(AUTH_KEY) < 32
+            || !defined('AUTH_SALT') || !is_string(AUTH_SALT) || strlen(AUTH_SALT) < 32 || AUTH_KEY === AUTH_SALT) {
             return null;
         }
-        $secret = impactshop_sharity_affiliate_secret();
-        return $secret === '' ? null : hash_hmac('sha256', self::PLACEMENT . "\0" . $base, $secret, true);
+        // Core wp_salt() can create a site option. The read-only offer uses configured material only.
+        return hash_hmac('sha256', self::PLACEMENT . "\0" . $base . "\0" . AUTH_SALT, AUTH_KEY, true);
     }
 
     private static function seal(array $choice, string $phase, string $key): ?string
@@ -178,20 +214,25 @@ final class ImpactShop_Sharity_Guest_Link
         return $choice;
     }
 
-    private static function activeNgo(string $ngoId): bool
+    private static function activeNgo(string $ngoId): ?array
     {
         global $wpdb;
         if (!preg_match('/^[1-9][0-9]{0,9}$/D', $ngoId)) {
-            return false;
+            return null;
         }
-        $rows = $wpdb->get_col($wpdb->prepare(
-            "SELECT sharity_ngo_id FROM {$wpdb->prefix}sharity_ngo_catalog WHERE sharity_ngo_id=%s AND is_active=1 LIMIT 2",
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT sharity_ngo_id, name FROM {$wpdb->prefix}sharity_ngo_catalog WHERE sharity_ngo_id=%s AND is_active=1 LIMIT 2",
             $ngoId
-        ));
-        return $wpdb->last_error === '' && is_array($rows) && count($rows) === 1 && (string) $rows[0] === $ngoId;
+        ), ARRAY_A);
+        if ($wpdb->last_error !== '' || !is_array($rows) || count($rows) !== 1
+            || (string) ($rows[0]['sharity_ngo_id'] ?? '') !== $ngoId) {
+            return null;
+        }
+        $name = trim((string) ($rows[0]['name'] ?? ''));
+        return $name === '' ? null : ['ngoId' => $ngoId, 'ngoName' => $name];
     }
 
-    private static function persist(array $choice, array $binding, string $key): ?string
+    private static function persist(array $choice, array $review, string $key): ?string
     {
         global $wpdb;
         if ((string) get_option('impactshop_sharity_affiliate_binding_schema', '') !== '1'
@@ -205,6 +246,7 @@ final class ImpactShop_Sharity_Guest_Link
             || (string) ($index[0]['Non_unique'] ?? '') !== '0' || ($index[0]['Sub_part'] ?? null) !== null) {
             return null;
         }
+        $binding = $review['binding'];
         $expected = [
             'request_key_hash' => hash_hmac('sha256', "request\0" . $choice['nonce'], $key),
             'request_payload_hash' => hash('sha256', $choice['binding'] . "\0" . $choice['ngo']),
@@ -214,7 +256,7 @@ final class ImpactShop_Sharity_Guest_Link
             'provider_key' => 'dognet',
             'provider_program_ref' => 'dognet:' . $binding['cid'],
             'provider_scope_ref' => $binding['chid'],
-            'authority_snapshot_ref' => self::PLACEMENT,
+            'authority_snapshot_ref' => $review['revision'],
             'disclosure_version' => 'shopping-affiliate-v1',
             'source_placement' => self::PLACEMENT,
             'status' => 'redirected',
@@ -275,7 +317,7 @@ final class ImpactShop_Sharity_Guest_Link
             || ($row['intent_expires_at'] ?? '') !== gmdate('Y-m-d H:i:s', $created + IMPACTSHOP_SHARITY_AFFILIATE_TTL)
             || ($row['delete_after'] ?? '') !== gmdate('Y-m-d H:i:s', $created + IMPACTSHOP_SHARITY_AFFILIATE_RETENTION)
             || ($row['handoff_token_hash'] ?? null) !== null || $choice['until'] <= time()
-            || !self::activeNgo($choice['ngo'])) {
+            || self::activeNgo($choice['ngo']) === null) {
             return null;
         }
         return 'https://go.dognet.com/?' . http_build_query(

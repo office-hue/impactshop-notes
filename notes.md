@@ -1,6 +1,6 @@
 ## 2026-12-12 — Sharity vendéglink, Vision Express
 
-A Business Agent egyetlen ajánlatához elkészült az alapból kikapcsolt WordPress vendégút. Két navigációs kérés, aktív NGO és tartós SAT1-visszaolvasás. [Szerződés, staging és rollback](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
+A Business Agent egyetlen ajánlatához elkészült az alapból kikapcsolt WordPress vendégút. Az olvasó offer út aktív NGO-hoz és aktuális partneri jóváhagyáshoz ad friss Sharity-linket. A két navigációs lépés ugyanazt a jóváhagyást használja, a második tartós SAT1-visszaolvasással. [Szerződés, staging és rollback](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
 
 ## 2026-12-09 — Tippjáték egyfiókos natív belépés
 

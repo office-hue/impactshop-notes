@@ -212,7 +212,7 @@ function get_rest_url($site, $route, $scheme) { return $GLOBALS['guest_fixture_b
 class WP_REST_Request {
     public function __construct(private string $choice, private array $headers, private array $query = []) {}
     public function get_method() { return 'GET'; }
-    public function get_url_params() { return ['choice' => $this->choice]; }
+    public function get_url_params() { return ['choice' => $this->choice, 'ngoId' => $this->choice]; }
     public function get_query_params() { return $this->query; }
     public function get_body() { return ''; }
     public function get_header($key) { return $this->headers[$key] ?? null; }
@@ -223,18 +223,20 @@ class WP_REST_Response {
 class GuestFixtureDb extends BindingFixtureDb {
     public $types = ['request_payload_hash' => ['Type'=>'char(64)', 'Null'=>'YES'],
         'provider_scope_ref' => ['Type'=>'varchar(96)', 'Null'=>'YES']];
-    public $dbReads = 0, $attempts = 0, $validIndex = true, $ngo = ['101'], $fail = false, $badReadback = false;
+    public $dbReads = 0, $attempts = 0, $validIndex = true, $fail = false, $badReadback = false;
+    public $ngos = [
+        '101' => [['sharity_ngo_id' => '101', 'name' => 'Szintetikus Híd Alapítvány']],
+        '102' => [['sharity_ngo_id' => '102', 'name' => 'Szintetikus Híd Egyesület']],
+    ];
     public $dbh = null;
     private $suppressed = false;
-    public function get_col($q) {
-        $this->dbReads++;
-        $this->last_error = '';
-        if (!str_contains($q['q'], 'is_active=1') || $q['a'] !== ['101']) {
-            throw new RuntimeException('Unexpected fixture NGO query');
-        }
-        return $this->ngo;
-    }
     public function get_results($q, ...$rest) {
+        if (is_array($q) && str_contains($q['q'], 'SELECT sharity_ngo_id, name FROM fixture_sharity_ngo_catalog')
+            && str_contains($q['q'], 'sharity_ngo_id=%s AND is_active=1 LIMIT 2')) {
+            $this->dbReads++;
+            $this->last_error = '';
+            return $this->ngos[$q['a'][0]] ?? [];
+        }
         if (!str_contains($q, "SHOW INDEX FROM fixture_impactshop_affiliate_intents WHERE Key_name='request_key_hash'")) {
             throw new RuntimeException('Unexpected fixture index query');
         }
@@ -276,12 +278,36 @@ $guestOption = 'impactshop_sharity_guest_visionexpress_v1';
 $options['impactshop_sharity_affiliate_runtime_enabled'] = '1';
 $options['impactshop_sharity_affiliate_binding_schema'] = '1';
 $_SERVER['REQUEST_METHOD'] = 'GET';
-check(ImpactShop_Sharity_Guest_Link::issue('101') === null && $wpdb->dbReads === 0, 'guest issuer default OFF');
-$fixtureBinding = 'https://go.dognet.com/?cid=223&chid=26081&refid=origin_fixture';
-$options[$guestOption] = $fixtureBinding;
-$link = ImpactShop_Sharity_Guest_Link::issue('101');
+$fixtureReview = [
+    'dognetBase' => 'https://go.dognet.com/?cid=223&chid=26081&refid=origin_fixture',
+    'revision' => 'synthetic-review-1',
+    'expiresAt' => time() + 3600,
+];
+$readOffer = static fn($id, array $query = []) => ImpactShop_Sharity_Guest_Link::offer(new WP_REST_Request($id, [], $query));
+check($readOffer('101')->status === 204 && $wpdb->dbReads === 0, 'guest offer and issuer default OFF');
+$options[$guestOption] = $fixtureReview['dognetBase'];
+check($readOffer('101')->status === 204 && $wpdb->dbReads === 0, 'raw unreviewed config remains OFF');
+$options[$guestOption] = $fixtureReview;
+check($readOffer('101')->status === 204 && $wpdb->dbReads === 0, 'issuer does not generate a missing WordPress auth key');
+define('AUTH_KEY', str_repeat('synthetic-key-', 4));
+define('AUTH_SALT', str_repeat('synthetic-salt-', 4));
+$issued = $readOffer('101');
+$link = $issued->data['issuedUrl'] ?? null;
 check(is_string($link) && str_starts_with($link, $guest_fixture_base.'sharity/v1/shopping/guest-visionexpress/start/')
     && strpos($link, '?') === false, 'issuer returns opaque pretty HTTPS path under staging prefix');
+check($issued->status === 200 && $issued->headers === ['Cache-Control'=>'private, no-store','Referrer-Policy'=>'no-referrer']
+    && array_keys($issued->data) === ['ngoId','ngoName','merchantDomain','issuedUrl','expiresAt']
+    && $issued->data['ngoId'] === '101' && $issued->data['ngoName'] === 'Szintetikus Híd Alapítvány'
+    && $issued->data['merchantDomain'] === 'www.visionexpress.hu'
+    && strtotime($issued->data['expiresAt']) <= time() + 900, 'only the exact offer schema is available without a click');
+$other = $readOffer('102');
+check($other->status === 200 && $other->data['ngoId'] === '102' && $other->data['ngoName'] === 'Szintetikus Híd Egyesület'
+    && $other->data['issuedUrl'] !== $link && $wpdb->attempts === 0, 'similar names resolve by exact ID and changing selection mints no intent');
+$options[$guestOption]['expiresAt'] = time() + 45;
+$short = $readOffer('101');
+check($short->status === 200 && strtotime($short->data['expiresAt']) === $options[$guestOption]['expiresAt'],
+    'link lifetime does not exceed partner review');
+$options[$guestOption] = $fixtureReview;
 $token = basename($link);
 $activated = ['sec-fetch-mode'=>'navigate','sec-fetch-dest'=>'document','sec-fetch-user'=>'?1'];
 $make = static fn($token, $headers = null, $query = []) => new WP_REST_Request($token, $headers ?? $activated, $query);
@@ -289,6 +315,25 @@ $checkSilent = static function ($response, string $message) {
     check($response->status === 204 && $response->data === null && !isset($response->headers['Location'])
         && $response->headers['Cache-Control'] === 'private, no-store', $message);
 };
+$_SERVER['REQUEST_METHOD'] = 'HEAD';
+$reads = $wpdb->dbReads;
+$checkSilent($readOffer('101'), 'offer HEAD is read-only and discloses no href');
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$checkSilent($readOffer('101', ['ngoId'=>'102']), 'offer rejects even a conflicting duplicate NGO parameter');
+check($wpdb->dbReads === $reads && $wpdb->attempts === 0, 'invalid offer requests do not reach the catalog');
+$checkSilent($readOffer('0101'), 'noncanonical NGO ID rejected');
+$checkSilent($readOffer('999'), 'unavailable NGO has no href');
+foreach ([
+    ['expiresAt' => time() - 1],
+    ['revision' => ''],
+    ['dognetBase' => str_replace('26081', '999', $fixtureReview['dognetBase'])],
+    ['merchant' => 'https://other.invalid'],
+] as $changedReview) {
+    $options[$guestOption] = $changedReview + $fixtureReview;
+    $checkSilent($readOffer('101'), 'rejected review does not release an href');
+    $checkSilent(ImpactShop_Sharity_Guest_Link::start($make($token)), 'rejected review also closes a minted link');
+}
+$options[$guestOption] = $fixtureReview;
 $reads = $wpdb->dbReads;
 foreach (['start', 'complete'] as $callback) {
     $checkSilent(ImpactShop_Sharity_Guest_Link::$callback($make($token, [])), 'passive GET is silent on '.$callback);
@@ -310,9 +355,12 @@ $checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($token)), 'direct con
 $guest_fixture_base = 'https://other-fixture.test/wp-json/';
 $checkSilent(ImpactShop_Sharity_Guest_Link::start($make($token)), 'cross-instance source token');
 $guest_fixture_base = 'https://guest-fixture.test/impactshop-staging/wp-json/';
-$options[$guestOption] = str_replace('origin_fixture', 'other_fixture', $fixtureBinding);
+$options[$guestOption]['dognetBase'] = str_replace('origin_fixture', 'other_fixture', $fixtureReview['dognetBase']);
 $checkSilent(ImpactShop_Sharity_Guest_Link::start($make($token)), 'configured refid drift invalidates issued link');
-$options[$guestOption] = $fixtureBinding;
+$options[$guestOption] = $fixtureReview;
+$options[$guestOption]['revision'] = 'synthetic-review-2';
+$checkSilent(ImpactShop_Sharity_Guest_Link::start($make($token)), 'review revision change invalidates already issued links');
+$options[$guestOption] = $fixtureReview;
 $start = ImpactShop_Sharity_Guest_Link::start($make($token));
 check($start->status === 303 && str_starts_with($start->headers['Location'], dirname($link, 2).'/continue/')
     && $start->headers['Referrer-Policy'] === 'no-referrer' && $wpdb->attempts === 0, 'first click only redirects internally');
@@ -321,12 +369,19 @@ $checkSilent(ImpactShop_Sharity_Guest_Link::start($make($handoff)), 'handoff can
 $checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($handoff, [])), 'handoff preview is silent');
 unset($options[$guestOption]);
 $checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($handoff)), 'switch OFF cancels an outstanding handoff');
-$options[$guestOption] = $fixtureBinding;
-$wpdb->ngo = [];
+$options[$guestOption] = $fixtureReview;
+$options[$guestOption]['revision'] = 'synthetic-review-2';
+$checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($handoff)), 'revision rotation also revokes outstanding handoff');
+$options[$guestOption] = $fixtureReview;
+$options[$guestOption]['expiresAt'] = time() - 1;
+$checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($handoff)), 'stale review cannot redeem a prior handoff');
+$options[$guestOption] = $fixtureReview;
+$activeNgo = $wpdb->ngos['101'][0];
+$wpdb->ngos['101'] = [];
 $checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($handoff)), 'inactive NGO fails closed');
-$wpdb->ngo = ['101', '101'];
+$wpdb->ngos['101'] = [$activeNgo, $activeNgo];
 $checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($handoff)), 'ambiguous NGO fails closed');
-$wpdb->ngo = ['101'];
+$wpdb->ngos['101'] = [$activeNgo];
 $wpdb->validIndex = false;
 check(ImpactShop_Sharity_Guest_Link::complete($make($handoff))->status === 503 && $wpdb->attempts === 0, 'missing unique key prevents a write');
 $wpdb->validIndex = true;
@@ -350,9 +405,10 @@ $retry = ImpactShop_Sharity_Guest_Link::complete($make($handoff));
 check(count($wpdb->intents) === 1 && $retry->headers['Location'] === $final->headers['Location'], 'duplicate handoff reuses the exactly persisted mapping');
 $row = reset($wpdb->intents);
 check($row['ngo_ref'] === '101' && $row['provider_token_hash'] === hash('sha256', $params['d1'])
+    && $row['authority_snapshot_ref'] === $fixtureReview['revision']
     && $row['provider_scope_ref'] === '26081' && $row['provider_key'] === 'dognet' && $row['partner_key'] === 'visionexpress',
     'persisted fields match unchanged finance lookup');
-foreach (['provider_scope_ref','provider_token_hash','ngo_ref','request_payload_hash','redirected_at','delete_after'] as $field) {
+foreach (['provider_scope_ref','provider_token_hash','ngo_ref','request_payload_hash','authority_snapshot_ref','redirected_at','delete_after'] as $field) {
     $wpdb->intents[$row['request_key_hash']][$field] = 'changed';
     $conflict = ImpactShop_Sharity_Guest_Link::complete($make($handoff));
     check($conflict->status === 503 && !isset($conflict->headers['Location']), 'conflicting duplicate '.$field);
@@ -361,9 +417,9 @@ foreach (['provider_scope_ref','provider_token_hash','ngo_ref','request_payload_
 // No clock waiting: mint an already expired synthetic choice using the fixture's real seal.
 $guestReflection = new ReflectionClass(ImpactShop_Sharity_Guest_Link::class);
 $key = $guestReflection->getMethod('key')->invoke(null, $guestReflection->getMethod('baseUrl')->invoke(null));
-$binding = $guestReflection->getMethod('binding')->invoke(null);
+$review = $guestReflection->getMethod('review')->invoke(null);
 $expired = $guestReflection->getMethod('seal')->invoke(null, [
-    'ngo'=>'101','binding'=>$guestReflection->getMethod('fingerprint')->invoke(null,$binding),'until'=>time()-1,
+    'ngo'=>'101','binding'=>$guestReflection->getMethod('fingerprint')->invoke(null,$review),'until'=>time()-1,
     'nonce'=>str_repeat('a',32),
 ], 'continue', $key);
 $checkSilent(ImpactShop_Sharity_Guest_Link::complete($make($expired)), 'expired handoff is silent');

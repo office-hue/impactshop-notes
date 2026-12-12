@@ -1,6 +1,6 @@
 ## 2026-12-12 — Sharity vendéglink
 
-Vision Express vendégút, default OFF forrásjelölt. A szintetikus binding és a pénzügyi olvasó visszaellenőrizve. Staging, Business Agent HTTPS, partneri csatornaengedély és a Hub linkforrása függőben.
+Vision Express vendégút, default OFF forrásjelölt. Az olvasó offer út, a lejáró jóváhagyáshoz kötött navigáció és az érintetlen pénzügyi olvasó szintetikus ellenőrzése sikerült. Staging, Business Agent HTTPS, partneri csatornaengedély és a Hub bekötése függőben.
 
 ## 2026-12-09 — Tippjáték natív egyfiókos próba
 
