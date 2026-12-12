@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 final class ImpactShop_Sharity_Guest_Navigation_Probe
 {
     private const PREFIX = 'https://app.sharity.hu/impactshop-staging/wp-json/sharity-test/v1/guest-navigation/';
-    private const FLAGS_LOG = '/home/sharityh/app-staging/.bastion/exact-file-releases/sharity-guest-navigation-flags-20261212/request-flags.log';
+    private const FLAGS_LOG = '/home/sharityh/tmp/sharity-guest-navigation-flags-20261212/request-flags.log';
     private const CHALLENGE_DIGEST = '91a6008cdb1bdf4166fffe8721f886ed8039b1c24450e9f67d5502f96e4ef94e';
 
     public static function register(): void
