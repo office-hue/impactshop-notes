@@ -1,3 +1,7 @@
+## 2026-12-12 — Sharity vendéglink, Vision Express
+
+A Business Agent egyetlen ajánlatához elkészült az alapból kikapcsolt WordPress vendégút. Két navigációs kérés, aktív NGO és tartós SAT1-visszaolvasás. [Szerződés, staging és rollback](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
+
 ## 2026-12-09 — Tippjáték egyfiókos natív belépés
 
 A helyi forrás a saját fiktív próba natív belépését választja el a közös takarítástól. A #326 felülete megmarad. [Hatás, smoke és visszaállítás](docs/protected-change-records/2026-12-09-tipp-native-pilot.md).
