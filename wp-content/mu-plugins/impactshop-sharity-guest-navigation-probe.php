@@ -39,6 +39,7 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
         $key = (string) ($params['key'] ?? '');
         $finish = hash_hmac('sha256', "guest-navigation-v1\0" . self::CHALLENGE_DIGEST . "\0" . $installed, AUTH_KEY);
         if (!in_array($hop, ['source', 'start', 'finish'], true)
+            || ($_SERVER['REQUEST_URI'] ?? '') !== parse_url(self::PREFIX, PHP_URL_PATH) . $hop . '/' . $key
             || !hash_equals($hop === 'finish' ? $finish : self::CHALLENGE_DIGEST, $hop === 'finish' ? $key : hash('sha256', $key))) {
             return self::response(404);
         }
