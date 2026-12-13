@@ -10,3 +10,7 @@ A katalógus két fiktív nevet és azonosítót ad, a B sor saját kibocsátó 
 - A meglévő Bástya exact-file sávban ellenőrizd a fizikai app gyökeret, a valódi vendégmodul SHA-ját és a kapcsoló hiányát, a két fiktív NGO és út előzetes hiányát, a release lockot és a privát naplóhelyet. Egy saját fájl absent CAS, 0444, lint, SHA, mtime és privát manifest.
 - Egy dedikált Agent aktor egy katalógusolvasása. Az origin esemény és a privát katalógusnyugta, valamint a végső link hiánya után egy exkluzív fájlzáras permit és egy B megerősítés. Az origin és a privát B nyugta, a linkhash, a lejárat és a kattintás nulla egyezése kell az elfogadáshoz. Váratlan válasz vagy lejárat esetén a próba azonnal zárul.
 - A kiadási manifesttel állítsd vissza a fizikai hiányt az aktuális SHA ellenőrzésével. Olvasd vissza a vendégmodul és a kapcsoló állapotát és a lock elengedését. A privát ideiglenes fájl csak a logikai záró nyugta megőrzése után takarítható.
+
+## Érintett fájl és smoke
+
+A `docs/bastion-guard-status.md` a szűk exact-file kiadás és a rollback határát rögzíti. A lezárt #342 staging PHP-t ebből az ágból eltávolítjuk. A fizikai staging fájl hiányát a korábbi rollback már igazolta. A mostani törlés forrásművelet.
