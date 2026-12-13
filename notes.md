@@ -1,3 +1,7 @@
+## 2026-12-13 — Vision Express vendégpilot
+
+Az alapból zárt vendégút ugyanazt a nonce-ot használja mindkét lépésben, és igazolt új commit után ad átirányítást. A helyi WordPress/MariaDB próba igazolta a korai kéréskorlátozást és a pilot 25. helyének versenyét. [Szerződés, helyi nyugta és visszaállítás](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
+
 ## 2026-12-13 — Sharity #332 szintetikus böngészős próba
 
 A staging mérő a változatlan termékmodult saját fiktív NGO-val és SQLite-kötéssel hívja. A böngésző csak a saját Fiktív bolt címére juthat. [Mérési határ](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md).
