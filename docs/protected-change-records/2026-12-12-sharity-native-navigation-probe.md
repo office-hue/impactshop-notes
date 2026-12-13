@@ -32,6 +32,6 @@ Az ideiglenes mérés saját, véletlen staging útvonalcsaládot használ. A HT
 
 ## A #332 terméklogikájának szintetikus böngészős próbája
 
-A staging mérő kizárólag érvényes, nem hitelesített saját kérésnél hívja a változatlan #332 offer, start és continue műveleteit. A teszt saját útvonalát és a szintetikus civil szervezetet a kérés idejére köti a modulhoz. A futás a közös WordPress-adatbázis helyett a webgyökéren kívül előkészített saját SQLite-fájlba rögzíti az egyetlen szintetikus kötést. A MariaDB viselkedését a korábbi külön natív próba bizonyítja.
+A staging mérő kizárólag érvényes, nem hitelesített saját kérésnél hívja a változatlan #332 offer, start és continue műveleteit. A teszt saját útvonalát és a szintetikus civil szervezetet a kérés idejére köti a modulhoz. A futás a közös WordPress-adatbázis helyett a webgyökéren kívül előkészített saját SQLite-fájlba rögzíti az egyetlen szintetikus kötést. A teszttároló egyetlen sort enged atomikusan, az azonos handoff a meglévő sorra mutat. A MariaDB viselkedését a korábbi külön natív próba bizonyítja.
 
 A második termékválaszt a kliens soha nem kapja meg. Csak az exact szintetikus NGO, program, csatorna és SAT1-hash visszaolvasása után készül új válasz a saját Fiktív bolt címmel. A host kiadás, a saját worker és a privát SQLite-fájl külön ellenőrzéssel állítható vissza.

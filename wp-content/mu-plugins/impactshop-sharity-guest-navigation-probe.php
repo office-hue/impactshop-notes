@@ -500,8 +500,9 @@ final class ImpactShop_Guest_Stage_Storage
         if ($table !== self::TABLE || array_keys($record) !== self::FIELDS) {
             throw new RuntimeException('Unexpected fixture insert');
         }
-        $this->read('INSERT INTO intents (' . implode(', ', self::FIELDS) . ') VALUES ('
-            . implode(',', array_fill(0, count(self::FIELDS), '?')) . ') ON CONFLICT(request_key_hash) DO NOTHING',
+        $this->read('INSERT INTO intents (' . implode(', ', self::FIELDS) . ') SELECT '
+            . implode(',', array_fill(0, count(self::FIELDS), '?'))
+            . ' WHERE NOT EXISTS (SELECT 1 FROM intents) ON CONFLICT(request_key_hash) DO NOTHING',
             array_values($record));
         if ($this->db->changes() === 0) {
             throw new mysqli_sql_exception('Fixture duplicate', 1062);
