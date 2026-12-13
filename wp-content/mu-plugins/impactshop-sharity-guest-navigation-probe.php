@@ -12,7 +12,7 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
 {
     private const PREFIX = 'https://app.sharity.hu/impactshop-staging/wp-json/sharity-test/v1/guest-navigation/';
     private const FLAGS_LOG = '/home/sharityh/tmp/sharity-guest-navigation-flags-20261212/request-flags.log';
-    private const CHALLENGE_DIGEST = 'ee824969daa21aaaa4a59d263c8f60c41b1d3854487aa4f79f88ee06a28b9eeb';
+    private const CHALLENGE_DIGEST = '8d79cccc6828bb42a1abd1c9579561d52eed9d685db187ff410e7175b2c66076';
 
     public static function register(): void
     {
@@ -54,7 +54,7 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
                 || $request->get_header('sec-purpose') !== null || $request->get_header('x-purpose') !== null,
         ];
         if ($hop === 'start' && $seen['get']) {
-            self::recordStart($seen);
+            self::recordStart($request, $seen);
         }
         if (!$seen['get'] || $seen['prefetch']) {
             return self::response(204);
@@ -77,13 +77,27 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
         ]);
     }
 
-    private static function recordStart(array $seen): void
+    private static function recordStart(WP_REST_Request $request, array $seen): void
     {
         if (is_link(self::FLAGS_LOG) || !is_file(self::FLAGS_LOG) || (@fileperms(self::FLAGS_LOG) & 0777) !== 0600) {
             return;
         }
-        $entry = sprintf("SHARITY_NAV_START get=%d navigate=%d document=%d activation=%d prefetch=%d\n",
-            $seen['get'], $seen['navigate'], $seen['document'], $seen['activation'], $seen['prefetch']);
+        $entry = sprintf(
+            "SHARITY_NAV_START get=%d navigate=%d document=%d activation=%d prefetch=%d"
+            . " php_mode=%d php_dest=%d php_user=%d php_prefetch=%d rest_mode=%d rest_dest=%d rest_user=%d\n",
+            $seen['get'],
+            $seen['navigate'],
+            $seen['document'],
+            $seen['activation'],
+            $seen['prefetch'],
+            self::headerState($_SERVER['HTTP_SEC_FETCH_MODE'] ?? null, 'navigate'),
+            self::headerState($_SERVER['HTTP_SEC_FETCH_DEST'] ?? null, 'document'),
+            self::headerState($_SERVER['HTTP_SEC_FETCH_USER'] ?? null, '?1'),
+            isset($_SERVER['HTTP_PURPOSE']) || isset($_SERVER['HTTP_SEC_PURPOSE']) || isset($_SERVER['HTTP_X_PURPOSE']),
+            self::headerState($request->get_header('sec-fetch-mode'), 'navigate'),
+            self::headerState($request->get_header('sec-fetch-dest'), 'document'),
+            self::headerState($request->get_header('sec-fetch-user'), '?1')
+        );
         $stream = @fopen(self::FLAGS_LOG, 'r+b');
         if ($stream === false) {
             return;
@@ -95,6 +109,17 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
         } finally {
             fclose($stream);
         }
+    }
+
+    private static function headerState($value, string $expected): int
+    {
+        if ($value === null) {
+            return 0;
+        }
+        if ($value === $expected) {
+            return 1;
+        }
+        return $expected === 'document' && $value === 'empty' ? 3 : 2;
     }
 
     private static function response(int $code, ?array $data = null, ?string $location = null): WP_REST_Response
