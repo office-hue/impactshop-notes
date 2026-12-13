@@ -1,3 +1,7 @@
+## 2026-12-13 — Vision Express vendégpilot, forrásjelölt
+
+A 25 kötéses, legfeljebb 48 órás pilot alapból OFF. Helyi WordPress/MariaDB elfogadás kész. Publikus Agent forrásolvasás, partneri és Payment engedély, illetve éles telepítés függőben.
+
 ## 2026-12-13 — Sharity #332 izolált staging kötés
 
 A változatlan terméklogikához saját SQLite-tesztadat és mock cél tartozik. A staging böngésző, az exact egy kötés és a visszaállítás külön nyugtát igényel.
