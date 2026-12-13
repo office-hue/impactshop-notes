@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity Chrome-összehasonlítás
+
+A #334 korábbi staging próbájának eldobható linkjét eltávolítottuk. Új eldobható próbacím készült az egyetlen normál Chrome-os összehasonlító méréshez. [Mérési sorrend és visszaállítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md#normál-chrome-összehasonlítás).
+
 ## 2026-12-12 — Natív ChatGPT visszaolvasási delta
 
 A staging-only natív próba az első érvényes GET öt logikai jelét a saját privát Bástya nyugtába írja. A passzív 204 ág változatlan. [Pontosság és rollback](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md).
