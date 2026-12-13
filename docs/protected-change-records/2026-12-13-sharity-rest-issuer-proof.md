@@ -14,3 +14,9 @@ A katalógus két fiktív nevet és azonosítót ad, a B sor saját kibocsátó 
 ## Érintett fájl és smoke
 
 A `docs/bastion-guard-status.md` a szűk exact-file kiadás és a rollback határát rögzíti. A lezárt #342 staging PHP-t ebből az ágból eltávolítjuk. A fizikai staging fájl hiányát a korábbi rollback már igazolta. A mostani törlés forrásművelet.
+
+## A #344 próba zárása
+
+2026. december 13-án a natív Agent egy GET 200 kérést küldött a kanonikus katalógusra, és mindkét fiktív NGO-t helyesen adta vissza. A vásárlási link a megerősítés előtt hiányzott. A B megerősítés után a kibocsátóhoz nulla origin kérés érkezett, a privát nyugta csak katalógust és permitet tartalmazott, kibocsátási sor nem keletkezett. Kattintás és partnerforgalom nulla. A kliens és az origin közötti hiba oka nyitott.
+
+A Bástya `sharity-guest344-rest-issuer-prod-20261213` rollback 13:13:31-kor fizikai hiányt, elengedett lockot és a #339 opció hiányát igazolta. A saját sink eltűnt, az értékmentes nyugta megmaradt. Ez a törlés csak a repo saját ideiglenes PHP-forrását és ezt a folytonossági nyugtát érinti.
