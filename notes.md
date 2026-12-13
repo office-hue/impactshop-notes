@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity HTTPS kontroll
+
+Az inert staging mérő saját útvonalra korlátozott workerrel hasonlítja össze a közvetlen HTTPS-linket és az Agent-linket. [Mérési sorrend és takarítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md#elkülönített-https-és-worker-kontroll).
+
 ## 2026-12-13 — Sharity navigációs jelek összevetése
 
 Az inert staging mérő ugyanabban a privát sorban különíti el a PHP és a WordPress REST jeleit. [Mérési határ és visszaállítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md#a-php-és-a-wordpress-rest-jeleinek-összevetése).
