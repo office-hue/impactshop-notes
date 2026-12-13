@@ -29,3 +29,9 @@ Ugyanaz a kanonikus staging start GET egyetlen privát sorban adja a PHP környe
 ## Elkülönített HTTPS és worker kontroll
 
 Az ideiglenes mérés saját, véletlen staging útvonalcsaládot használ. A HTTPS tesztlapon az operátor előbb visszaolvassa a gyökér worker állapotát, majd csak a próba pontos scope-jára regisztrál egy fetch-kezelő nélküli workert. A közvetlen link és a natív Agent link ugyanarra az inert első végpontra mutat. A végpont az első sikeres navigációt csak a saját Fiktív bolt oldalra irányítja. A próba után az operátor ellenőrzi a saját regisztráció megszűnését és bezárja a saját lapokat. A gyökér worker, a vendégút kódja és a staging fájlkiadás visszaállítása változatlan.
+
+## A #332 terméklogikájának szintetikus böngészős próbája
+
+A staging mérő kizárólag érvényes, nem hitelesített saját kérésnél hívja a változatlan #332 offer, start és continue műveleteit. A teszt saját útvonalát és a szintetikus civil szervezetet a kérés idejére köti a modulhoz. A futás a közös WordPress-adatbázis helyett a webgyökéren kívül előkészített saját SQLite-fájlba rögzíti az egyetlen szintetikus kötést. A MariaDB viselkedését a korábbi külön natív próba bizonyítja.
+
+A második termékválaszt a kliens soha nem kapja meg. Csak az exact szintetikus NGO, program, csatorna és SAT1-hash visszaolvasása után készül új válasz a saját Fiktív bolt címmel. A host kiadás, a saját worker és a privát SQLite-fájl külön ellenőrzéssel állítható vissza.

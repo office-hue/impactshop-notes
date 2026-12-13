@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity #332 szintetikus böngészős próba
+
+A staging mérő a változatlan termékmodult saját fiktív NGO-val és SQLite-kötéssel hívja. A böngésző csak a saját Fiktív bolt címére juthat. [Mérési határ](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md).
+
 ## 2026-12-13 — Sharity HTTPS kontroll
 
 Az inert staging mérő saját útvonalra korlátozott workerrel hasonlítja össze a közvetlen HTTPS-linket és az Agent-linket. [Mérési sorrend és takarítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md#elkülönített-https-és-worker-kontroll).
