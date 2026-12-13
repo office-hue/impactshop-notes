@@ -31,7 +31,7 @@ final class ImpactShop_Sharity_Guest_Link
         self::$bootScoped = false;
         $rawPath = explode('?', $_SERVER['REQUEST_URI'] ?? '', 2)[0];
         if (!self::canonicalHost() || !preg_match(
-            '~^' . self::PATH . '/(?:offer/[1-9][0-9]{0,9}|(?:start|continue)/[A-Za-z0-9_-]{80,320})$~D',
+            '~^' . self::PATH . '/(?:(?:offer|buy)/[1-9][0-9]{0,9}|(?:start|continue)/[A-Za-z0-9_-]{80,320})$~D',
             $rawPath
         )) {
             return;
@@ -46,7 +46,7 @@ final class ImpactShop_Sharity_Guest_Link
         remove_action('init', 'impactshop_identity_handle_password_manager_save', 10);
 
         // Other init hooks may schedule work or repair a missing schema without a cookie.
-        // On these three routes the WordPress connection stays read-only. Only the
+        // On these routes the WordPress connection stays read-only. Only the
         // pilot's native, pinned transaction below can write its single intent.
         add_filter('query', [self::class, 'readOnlyQuery'], PHP_INT_MAX);
         add_filter('pre_http_request', static function () {
@@ -65,11 +65,13 @@ final class ImpactShop_Sharity_Guest_Link
 
     public static function register(): void
     {
-        register_rest_route('sharity/v1', '/shopping/guest-visionexpress/offer/(?P<ngoId>[1-9][0-9]{0,9})', [
-            'methods' => 'GET, HEAD',
-            'callback' => [self::class, 'offer'],
-            'permission_callback' => '__return_true',
-        ]);
+        foreach (['offer', 'buy'] as $phase) {
+            register_rest_route('sharity/v1', '/shopping/guest-visionexpress/' . $phase . '/(?P<ngoId>[1-9][0-9]{0,9})', [
+                'methods' => 'GET, HEAD',
+                'callback' => [self::class, $phase],
+                'permission_callback' => '__return_true',
+            ]);
+        }
         foreach (['start', 'continue'] as $phase) {
             register_rest_route('sharity/v1', '/shopping/guest-visionexpress/' . $phase . '/(?P<choice>[A-Za-z0-9_-]{80,320})', [
                 'methods' => 'GET, HEAD',
@@ -116,6 +118,31 @@ final class ImpactShop_Sharity_Guest_Link
         ];
     }
 
+    public static function buy(WP_REST_Request $request): WP_REST_Response
+    {
+        if (!self::activatedNavigation($request, 'buy', 'ngoId')) {
+            return self::response(204);
+        }
+        $review = self::review();
+        if ($review === null) {
+            return self::response(204);
+        }
+        $base = self::baseUrl();
+        $key = self::key($base);
+        $ngoId = (string) ($request->get_url_params()['ngoId'] ?? '');
+        if ($key === null || self::activeNgo($ngoId) === null) {
+            return self::response(204);
+        }
+
+        return self::handoff([
+            'ngo' => $ngoId,
+            'nonce' => bin2hex(random_bytes(16)),
+            'pilot' => $review['pilotId'],
+            'binding' => self::fingerprint($review),
+            'until' => $review['expiresAt'],
+        ], $base, $key);
+    }
+
     public static function start(WP_REST_Request $request): WP_REST_Response
     {
         return self::navigate($request, 'start');
@@ -147,16 +174,21 @@ final class ImpactShop_Sharity_Guest_Link
             if (self::activeNgo($choice['ngo']) === null) {
                 return self::response(204);
             }
-            $choice['until'] = min($choice['until'], time() + self::HANDOFF_SECONDS);
-            $handoff = self::seal($choice, 'continue', $key);
-            return $handoff === null || $choice['until'] <= time()
-                ? self::response(204) : self::response(303, $base . '/continue/' . $handoff);
+            return self::handoff($choice, $base, $key);
         }
         $affiliate = self::persist($choice, $review, $key);
         if ($affiliate === null || $affiliate === '') {
             return self::response($affiliate === '' ? 204 : 503);
         }
         return self::response(302, $affiliate);
+    }
+
+    private static function handoff(array $choice, string $base, string $key): WP_REST_Response
+    {
+        $choice['until'] = min($choice['until'], time() + self::HANDOFF_SECONDS);
+        $handoff = self::seal($choice, 'continue', $key);
+        return $handoff === null || $choice['until'] <= time()
+            ? self::response(204) : self::response(303, $base . '/continue/' . $handoff);
     }
 
     private static function canonicalHost(): bool
@@ -202,9 +234,9 @@ final class ImpactShop_Sharity_Guest_Link
         return ($rawQuery === '' && $query === []) || $query === ['rest_route' => $path];
     }
 
-    private static function activatedNavigation(WP_REST_Request $request, string $phase): bool
+    private static function activatedNavigation(WP_REST_Request $request, string $phase, string $parameter = 'choice'): bool
     {
-        return self::querylessGet($request, $phase, 'choice')
+        return self::querylessGet($request, $phase, $parameter)
             && $request->get_header('sec-fetch-mode') === 'navigate'
             && $request->get_header('sec-fetch-dest') === 'document'
             && $request->get_header('sec-fetch-user') === '?1';

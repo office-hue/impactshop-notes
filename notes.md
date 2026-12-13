@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity Vision Express kattintásra feloldott vendégút
+
+A meglévő vendégmodul a névtelen böngészős kattintás után rövid belső handoffot ad a változatlan continue végpontnak. A PHP- és elkülönített natív WP/MariaDB-próba kész. Az éles kapcsoló és a csatornaengedély függőben. [Szerződés és műveleti nyugta](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
+
 ## 2026-12-13 — Sharity Agent friss fiktív ajánlat
 
 A natív Agent az éles REST katalógus egyetlen 200-as olvasásából pontosan visszaadta a két fiktív NGO-t. A B megerősítése után a kibocsátóhoz nulla origin kérés érkezett. A tesztfájlt és privát nyugtát az éles hostról visszaállítottuk fizikai hiányra, a logikai nyugta megmaradt. [Mérési feltétel és visszaállítás](docs/protected-change-records/2026-12-13-sharity-rest-issuer-proof.md).
