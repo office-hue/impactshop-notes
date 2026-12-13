@@ -116,7 +116,10 @@ final class ImpactShop_Sharity_Guest_Navigation_Probe
         if ($value === null) {
             return 0;
         }
-        return $value === $expected ? 1 : 2;
+        if ($value === $expected) {
+            return 1;
+        }
+        return $expected === 'document' && $value === 'empty' ? 3 : 2;
     }
 
     private static function response(int $code, ?array $data = null, ?string $location = null): WP_REST_Response

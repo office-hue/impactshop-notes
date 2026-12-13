@@ -24,4 +24,4 @@ Egy normál Chrome-os, fiktív ChatGPT-kattintáshoz új eldobható challenge é
 
 ## A PHP és a WordPress REST jeleinek összevetése
 
-Ugyanaz a kanonikus staging start GET egyetlen privát sorban adja a PHP környezet és a WordPress REST összevetését. A mode, dest és user mezőknél 0 a hiányzó, 1 az egyező, 2 a jelen lévő, de eltérő jel. A GET és a prefetch eredménye logikai. A PHP környezet a webszerveren már áthaladt kérés állapota. A Chrome kimenő kérésével csak az ugyanazon kérésből megfigyelt, engedélyezett mezők vethetők össze. A válaszágak, az időkorlát, a privát napló helye és a rollback változatlan.
+Ugyanaz a kanonikus staging start GET egyetlen privát sorban adja a PHP környezet és a WordPress REST összevetését. A mode, dest és user mezőknél 0 a hiányzó, 1 az egyező, 2 a jelen lévő, de eltérő jel. A cél (dest) mezőben 3 a szabványos `empty` kategória. A GET és a prefetch eredménye logikai. A PHP környezet a webszerveren már áthaladt kérés állapota. A Chrome kimenő kérésével csak az ugyanazon kérésből megfigyelt, engedélyezett mezők vethetők össze. A válaszágak, az időkorlát, a privát napló helye és a rollback változatlan.
