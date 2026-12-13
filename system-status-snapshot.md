@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity Chrome-összehasonlítás
+
+A staging mérő friss eldobható challenge-et kap. Az öt logikai jel mérése, a Chrome-kattintás és az exact visszaállítás külön műveleti nyugtát igényel.
+
 ## 2026-12-12 — Natív ChatGPT visszaolvasási delta
 
 A korábbi natív start 204 kiváltó jele függőben. A saját staging mérő öt booleános origin nyugtája a következő kontrollált egykattintásos próbához készül.
