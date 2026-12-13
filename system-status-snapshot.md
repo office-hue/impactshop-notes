@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity #332 izolált staging kötés
+
+A változatlan terméklogikához saját SQLite-tesztadat és mock cél tartozik. A staging böngésző, az exact egy kötés és a visszaállítás külön nyugtát igényel.
+
 ## 2026-12-13 — Sharity worker kontroll
 
 Az inert HTTPS mérő ideiglenes, saját staging scope-ja kész. A kliensregisztráció, a két navigációs lánc és a takarítás külön műveleti nyugtát igényel.
