@@ -1,6 +1,6 @@
 ## 2026-12-13 — Sharity Agent dinamikus forráspróba
 
-Az alapból zárt vendégmodul kanonikus REST elérhetősége igazolt. A két fiktív azonosítós, időkorlátos linkkibocsátási mérő helyi WordPress REST ellenőrzése kész. A natív Agent próba és a partneri csatornaengedély függőben.
+Az alapból zárt vendégmodul kanonikus REST elérhetősége igazolt. A két fiktív azonosítós, időkorlátos linkkibocsátási mérő helyi WordPress REST ellenőrzése kész. A natív Agent katalógusolvasása igazolt, a B issuerhez nulla origin kérés és nulla kibocsátás tartozik. A mérő és a privát sink fizikailag hiányzik, a vendégopció OFF. A friss Agent-kiadás és a partneri csatornaengedély függőben.
 
 ## 2026-12-13 — Vision Express vendégpilot, forrásjelölt
 

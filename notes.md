@@ -1,6 +1,6 @@
 ## 2026-12-13 — Sharity Agent friss fiktív ajánlat
 
-A kanonikus REST útvonal két fiktív ajánlatát ellenőrző tesztmodul helyi WordPress dispatch próbája sikerült. [Mérési feltétel és visszaállítás](docs/protected-change-records/2026-12-13-sharity-rest-issuer-proof.md).
+A natív Agent az éles REST katalógus egyetlen 200-as olvasásából pontosan visszaadta a két fiktív NGO-t. A B megerősítése után a kibocsátóhoz nulla origin kérés érkezett. A tesztfájlt és privát nyugtát az éles hostról visszaállítottuk fizikai hiányra, a logikai nyugta megmaradt. [Mérési feltétel és visszaállítás](docs/protected-change-records/2026-12-13-sharity-rest-issuer-proof.md).
 
 ## 2026-12-13 — Vision Express vendégpilot
 
