@@ -2565,3 +2565,7 @@ Forrásjavítás a Dognet 223 / Sharity 26081 pontos kötésben. A meglévő Wor
 ## 2026-11-25 — VidaXL TradeTracker forrásjelölt
 
 Az offline VidaXL-próba az egyetlen jóváhagyott kuponanyagot adta vissza, és annak hiányában kiszűrte a többi kampányajánlatot. A pilot WordPress-telepítése, API-hozzáférése és pénzügyi átvétele függőben. [Célzott ellenőrzés és rollback](docs/protected-change-records/2026-11-17-tradetracker-coupon-reader.md).
+
+## 2026-12-13 — Tippjáték Profil-visszatérés
+
+Forrásjelölt készült a natív Profilból a nyilvános Tippjátékba való visszalépéshez. A #328 éles előképe és a #2393 Web Session érintett szerződése visszaolvasva. A páros kiadás és a normál böngészős elfogadás függőben. [Célzott ellenőrzés és rollback](docs/protected-change-records/2026-12-13-tipp-profile-return.md).
