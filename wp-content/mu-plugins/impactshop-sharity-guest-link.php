@@ -166,15 +166,17 @@ final class ImpactShop_Sharity_Guest_Link
 
     private static function querylessGet(WP_REST_Request $request, string $phase, string $parameter): bool
     {
+        // Apache can propagate an empty Authorization value through the rewrite.
         $path = '/' . self::ROUTE . '/' . $phase . '/' . ($request->get_url_params()[$parameter] ?? '');
         if (!self::$bootScoped || !self::canonicalHost() || ($_SERVER['REQUEST_URI'] ?? '') !== '/wp-json' . $path
             || $request->get_route() !== $path || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET'
             || $request->get_method() !== 'GET' || $request->get_body() !== ''
             || $request->get_header('x-http-method-override') !== null
-            || $request->get_header('authorization') !== null || $request->get_header('x-wp-nonce') !== null
+            || ($request->get_header('authorization') ?? '') !== '' || $request->get_header('x-wp-nonce') !== null
             || $request->get_header('purpose') !== null || $request->get_header('sec-purpose') !== null
             || $request->get_header('x-purpose') !== null
-            || isset($_SERVER['HTTP_AUTHORIZATION']) || isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+            || ($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== ''
+            || ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '') !== '') {
             return false;
         }
         foreach (['AUTH_COOKIE', 'SECURE_AUTH_COOKIE', 'LOGGED_IN_COOKIE'] as $constant) {

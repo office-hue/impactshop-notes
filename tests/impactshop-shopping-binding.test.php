@@ -293,6 +293,19 @@ check($issued->status === 200 && $issued->headers === ['Cache-Control'=>'private
     && $issued->data['ngoId'] === '101' && $issued->data['ngoName'] === 'Szintetikus Híd Alapítvány'
     && $issued->data['merchantDomain'] === 'www.visionexpress.hu'
     && strtotime($issued->data['expiresAt']) <= time() + 900, 'only the exact offer schema is available without a click');
+foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $name) {
+    $_SERVER[$name] = '';
+    check($readOffer('101')->status === 200, 'an empty Apache auth wrapper preserves anonymous offer: ' . $name);
+    $_SERVER[$name] = 'Bearer synthetic-only';
+    check($readOffer('101')->status === 204, 'nonempty raw authorization is rejected: ' . $name);
+    unset($_SERVER[$name]);
+}
+check($dispatchGuest('offer', new WP_REST_Request('101', ['authorization' => '']))->status === 200,
+    'an empty normalized authorization header remains anonymous');
+check($dispatchGuest('offer', new WP_REST_Request('101', ['authorization' => 'Bearer synthetic-only']))->status === 204,
+    'actual normalized authorization is rejected');
+check($dispatchGuest('offer', new WP_REST_Request('101', ['x-wp-nonce' => 'synthetic-only']))->status === 204,
+    'a WordPress nonce never qualifies as a guest request');
 $expectedRoute = $guestRoute . 'offer/101';
 $_SERVER['QUERY_STRING'] = 'rest_route=' . rawurlencode($expectedRoute);
 check($readOffer('101', ['rest_route' => $expectedRoute])->status === 200,
