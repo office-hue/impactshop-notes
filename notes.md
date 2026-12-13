@@ -8992,4 +8992,4 @@ Saját forrásjelölt a jóváhagyott VidaXL-kuponanyag kiszűrésére. A PHP-pr
 
 ## 2026-12-13 — Tippjáték Profil-visszatérés
 
-A Profil befejező útja visszaadja a Tippjátékot a meglévő hitelesítési indítónak. A WordPress-javítás és a külön webes belépési ág együtt tesztelendő. [Védett változás és rollback](docs/protected-change-records/2026-12-13-tipp-profile-return.md).
+A Profil böngészős kódja megtartja a Tippjáték pontos visszatérési címét, a PHP a meglévő hitelesítési indítóra adja tovább. A WordPress-javítás és a külön webes belépési ág éles elfogadása közös. [Védett változás és rollback](docs/protected-change-records/2026-12-13-tipp-profile-return.md).
