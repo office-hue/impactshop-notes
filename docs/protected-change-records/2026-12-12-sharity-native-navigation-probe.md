@@ -21,3 +21,7 @@ Az operátor a kattintás előtt a webgyökereken kívüli `/home/sharityh/tmp` 
 ## Normál Chrome összehasonlítás
 
 Egy normál Chrome-os, fiktív ChatGPT-kattintáshoz új eldobható challenge és külön Bástya release tartozik. A privát napló ugyanazon fix útvonalát az eredeti hiány ellenőrzése után, üres fájllal kell előkészíteni. A forrásolvasás és a kattintás közötti baseline, az öt jel és az origin státusz együtt értékelhető. A kiadás végén az eredeti fizikai hiányt vissza kell állítani.
+
+## A PHP és a WordPress REST jeleinek összevetése
+
+Ugyanaz a kanonikus staging start GET egyetlen privát sorban adja a PHP környezet és a WordPress REST összevetését. A mode, dest és user mezőknél 0 a hiányzó, 1 az egyező, 2 a jelen lévő, de eltérő jel. A GET és a prefetch eredménye logikai. A PHP környezet a webszerveren már áthaladt kérés állapota. A Chrome kimenő kérésével csak az ugyanazon kérésből megfigyelt, engedélyezett mezők vethetők össze. A válaszágak, az időkorlát, a privát napló helye és a rollback változatlan.

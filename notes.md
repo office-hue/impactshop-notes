@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity navigációs jelek összevetése
+
+Az inert staging mérő ugyanabban a privát sorban különíti el a PHP és a WordPress REST jeleit. [Mérési határ és visszaállítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md#a-php-és-a-wordpress-rest-jeleinek-összevetése).
+
 ## 2026-12-13 — Sharity Chrome-összehasonlítás
 
 A #334 korábbi staging próbájának eldobható linkjét eltávolítottuk. Új eldobható próbacím készült az egyetlen normál Chrome-os összehasonlító méréshez. [Mérési sorrend és visszaállítás](docs/protected-change-records/2026-12-12-sharity-native-navigation-probe.md#normál-chrome-összehasonlítás).

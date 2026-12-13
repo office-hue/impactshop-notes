@@ -1,3 +1,7 @@
+## 2026-12-13 — Sharity PHP és REST navigációs jelei
+
+Az inert staging mérő az első érvényes kérés PHP és REST kategóriáit rögzíti ugyanabban a privát sorban. A Chrome kimenő jelének igazolása és a közös staging visszaállítása külön mérési eredmény.
+
 ## 2026-12-13 — Sharity Chrome-összehasonlítás
 
 A staging mérő friss eldobható challenge-et kap. Az öt logikai jel mérése, a Chrome-kattintás és az exact visszaállítás külön műveleti nyugtát igényel.
