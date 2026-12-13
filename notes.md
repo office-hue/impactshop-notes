@@ -8989,3 +8989,7 @@ A Dognet visszaigazolta a helyes kódot. A kuponoldali projekció a Vision Expre
 ## 2026-11-25 — VidaXL TradeTracker kuponszűrés
 
 Saját forrásjelölt a jóváhagyott VidaXL-kuponanyag kiszűrésére. A PHP-próba és a Bástya-leltár sikeres. A kiadási állapot, a staging és az élesítés visszaolvasása külön követendő. [Védett változás és rollback](docs/protected-change-records/2026-11-17-tradetracker-coupon-reader.md).
+
+## 2026-12-13 — Tippjáték Profil-visszatérés
+
+A Profil böngészős kódja megtartja a Tippjáték pontos visszatérési címét, a PHP a meglévő hitelesítési indítóra adja tovább. A WordPress-javítás és a külön webes belépési ág éles elfogadása közös. [Védett változás és rollback](docs/protected-change-records/2026-12-13-tipp-profile-return.md).

@@ -66,12 +66,18 @@ if (($argv[1] ?? '') !== '--request') {
         $input['url'] = str_replace('sajat-sharity', 'hatas-korok', $input['url'] ?? TEST_ENTRY);
         $roomCases[] = [$name, $input, is_string($expected) ? str_replace('sajat-sharity', 'hatas-korok', $expected) : $expected];
     }
-    $cases = array_merge($cases, $shoppingCases, $roomCases);
+    $tippCases = [];
+    foreach ($cases as [$name, $input, $expected]) {
+        $input['url'] = str_replace('sajat-sharity', 'tippjatek', $input['url'] ?? TEST_ENTRY);
+        $tippCases[] = [$name, $input, is_string($expected) ? str_replace('sajat-sharity', 'tippjatek', $expected) : $expected];
+    }
+    $tippCases[] = ['Tippjáték trailing slash', ['url' => str_replace('sajat-sharity', 'tippjatek%2F', TEST_ENTRY)], 'native'];
+    $cases = array_merge($cases, $shoppingCases, $roomCases, $tippCases);
     foreach ($cases as [$name, $input, $expected]) {
         $result = run_request($input);
         $native = ($input['home'] ?? 'https://app.sharity.hu') . '/profil/#impactshop-restore-title';
         $wanted = $expected === 'native' ? $native : $expected;
-        if ($result['target'] !== $wanted) {
+        if ($result['target'] !== $wanted || $result['status'] !== ($wanted === null ? null : 303)) {
             throw new RuntimeException($name . ': wrong target ' . json_encode($result));
         }
         $calls = ($input['scenario'] ?? '') === 'missing-resolver' ? 0 : 1;

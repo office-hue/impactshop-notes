@@ -2341,7 +2341,7 @@ function impactshop_identity_is_user_card_completion(): bool
         }
         $fields[$key] = urldecode($parts[1] ?? '');
     }
-    if (!in_array($fields['return'] ?? '', ['https://sharity.hu/sajat-sharity', 'https://sharity.hu/vasarlasi-seged', 'https://sharity.hu/hatas-korok'], true) ||
+    if (!in_array($fields['return'] ?? '', ['https://sharity.hu/sajat-sharity', 'https://sharity.hu/vasarlasi-seged', 'https://sharity.hu/hatas-korok', 'https://sharity.hu/tippjatek'], true) ||
         ($fields['impactshop_profile_return_complete'] ?? '') !== '1' ||
         !in_array($fields['bridge_target'] ?? '', ['account', 'restore'], true) ||
         array_key_exists('selection_intent', $_GET) || array_key_exists('prctx', $_GET)) {
@@ -2379,6 +2379,7 @@ function impactshop_identity_maybe_complete_profile_return(): void
             'https://sharity.hu/sajat-sharity' => 'sajat-sharity',
             'https://sharity.hu/vasarlasi-seged' => 'vasarlasi-seged',
             'https://sharity.hu/hatas-korok' => 'hatas-korok',
+            'https://sharity.hu/tippjatek' => 'tippjatek',
         ][$_GET['return']];
         $target = 'https://sharity.hu/api/sharity/session/start?return_intent=' . $intent . '&profile_return=1';
     }

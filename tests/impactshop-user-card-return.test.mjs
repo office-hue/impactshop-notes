@@ -220,3 +220,35 @@ test('Korok failed restore stays on the profile with its error', async () => {
   assert.equal(result.url, roomEntry);
   assert.deepEqual(result.navigations, []);
 });
+
+const tippEntry = entry.replaceAll('sajat-sharity', 'tippjatek');
+
+for (const contextState of [undefined, 'valid', 'invalid', 'empty']) {
+  test('Tippjatek restore preserves server completion and signed-context priority: ' + contextState, async () => {
+    const result = await replay(current, tippEntry, { contextState });
+    const expected = contextState === 'valid' ? 'https://factlens.eu/factlens/vb-prod/'
+      : contextState ? 'https://app.sharity.hu/profil/#impactshop-restore-title'
+      : target.replace('sajat-sharity', 'tippjatek');
+    assert.equal(result.url, expected);
+    assert.equal(result.navigations.length, 2);
+    assert.equal(new URL(result.navigations[0]).searchParams.get('return'), 'https://sharity.hu/tippjatek');
+    assert.equal(result.resolutions[0].resolverCalls.length, 1);
+    assert.equal(result.calls.filter(call => call.url.includes('/identity/restore')).length, 1);
+    assert.equal(result.calls.filter(call => call.url.includes('/points/earn')).length, 0);
+  });
+}
+
+test('Tippjatek failed restore stays on the profile with its error', async () => {
+  const result = await replay(current, tippEntry, { denied: true });
+  assert.equal(result.url, tippEntry);
+  assert.deepEqual(result.navigations, []);
+});
+
+test('Tippjatek completion rejects duplicate and foreign return targets', async () => {
+  for (const url of [tippEntry + '&return=' + encodeURIComponent('https://sharity.hu/tippjatek'),
+    tippEntry.replace('sharity.hu%2Ftippjatek', 'sharity.hu.evil.example%2Ftippjatek')]) {
+    const result = await replay(current, url);
+    assert.equal(result.url, 'https://app.sharity.hu/profil/#impactshop-restore-title');
+    assert.equal(new URL(result.navigations[0]).searchParams.has('return'), false);
+  }
+});
