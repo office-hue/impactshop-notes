@@ -8993,3 +8993,7 @@ Saját forrásjelölt a jóváhagyott VidaXL-kuponanyag kiszűrésére. A PHP-pr
 ## 2026-12-13 — Tippjáték Profil-visszatérés
 
 A Profil böngészős kódja megtartja a Tippjáték pontos visszatérési címét, a PHP a meglévő hitelesítési indítóra adja tovább. A WordPress-javítás és a külön webes belépési ág éles elfogadása közös. [Védett változás és rollback](docs/protected-change-records/2026-12-13-tipp-profile-return.md).
+
+## 2026-12-14 — Jóváhagyott kereskedői ajánlatok WordPress-olvasója
+
+Egy új első fél REST-olvasó a gazda által jóváhagyott verziózott pillanatképet adja vissza. A helyi ellenőrzés szintetikus. [Szerződés, kiadás és visszaállítás](docs/sharity-merchant-offers.md).
