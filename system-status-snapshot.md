@@ -2569,3 +2569,7 @@ Az offline VidaXL-próba az egyetlen jóváhagyott kuponanyagot adta vissza, és
 ## 2026-12-13 — Tippjáték Profil-visszatérés
 
 PHP- és JS-forrásjelölt készült a natív Profilból a nyilvános Tippjátékba való visszalépéshez. A #328 két éles előképe és a #2393 Web Session érintett szerződése visszaolvasva. A páros kiadás és a normál böngészős elfogadás függőben. [Célzott ellenőrzés és rollback](docs/protected-change-records/2026-12-13-tipp-profile-return.md).
+
+## 2026-12-14 — Jóváhagyott kereskedői ajánlatok
+
+A nyilvános WordPress-olvasó és a célteszt helyi forrásjelölt. A staging, éles kiadás és tényleges kereskedői adatok beállítása függőben. [Műveleti szerződés](docs/sharity-merchant-offers.md).

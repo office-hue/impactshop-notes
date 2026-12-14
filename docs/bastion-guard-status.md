@@ -1048,3 +1048,7 @@ A meglévő `impactshop-tradetracker.php` két tiszta statikus metódusa vesztes
 ## 2026-11-19 — TT referencia-codec kiadva, továbbra OFF
 
 PR #295 merge `db9a8712916904ebcbd7fff8f7a74332c188c5a8`; a szűk merge/fetch ablak felszabadult. Meglévő exact-file guarddal csak a TT-osztály került staging és production célra; új hash/lint/0444/betöltés és pontos 68 karakteres szintetikus roundtrip ellenőrzött. Preflight staging 4/4, production 5/5; config/policy és feed változatlan. Dognet ON/complete/3 cache-ajánlat/0 külső projekciós hívás, TT és CJ OFF, Admitad OFF/nincs adapter; névtelen REST mindkét célon 401. Ez telepített/betöltött codec, még nincs éles hívó, TT-aktiválás vagy vásárlási/elszámolási elfogadás. [Kiadási rekord, rollback és nyitott feltételek](protected-change-records/2026-11-17-tradetracker-coupon-reader.md#2026-11-19--tt-referencia-codec-telepítve-továbbra-off). Kézi UI függő, mentés megőrizve; központi DOCSYNC acceptance nincs előreléptetve.
+
+## 2026-12-14 — Kereskedői ajánlatok saját WordPress-olvasója
+
+Az új `sharity-shopping-merchant-offers.php` egy saját pillanatképet olvas GET-en, `no-store` válasszal. A meglévő exact-file kiadás az absent előképet, a saját manifestet, a lenyomatot és a fájlmódot ellenőrzi. Az operátori adatcsere és a hash-kötött fájlvisszaállítás külön művelet. [Kiadási határ és visszaállítás](sharity-merchant-offers.md).
