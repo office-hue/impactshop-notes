@@ -89,6 +89,20 @@ $plainOffer = array_replace($offer, ['merchantKey' => 'fixture-shop']);
 $plain = array_replace($base, ['approvedSources' => [$plainSource], 'offers' => [$plainOffer]]);
 check_offer($project($plain, $now)['offers'] === [$plainOffer], 'plain signed key is not rewritten');
 check_offer($project(array_replace($plain, ['offers' => [$offer]]), $now) === $unavailable, 'provider prefix must not be synthesized');
+foreach (['.', '_', '-', ':'] as $punctuation) {
+    $key = $punctuation . 'fixture-shop';
+    $snapshot = array_replace($plain, [
+        'approvedSources' => [array_replace($plainSource, ['merchantKey' => $key])],
+        'offers' => [array_replace($plainOffer, ['merchantKey' => $key])],
+    ]);
+    check_offer($project($snapshot, $now) === $unavailable, 'merchant key starts with ASCII punctuation');
+}
+foreach ([160 => 'available', 161 => 'unavailable'] as $length => $expected) {
+    $boundaryOffer = array_replace($offer, ['benefitText' => str_repeat('a', $length)]);
+    $snapshot = array_replace($base, ['offers' => [$boundaryOffer]]);
+    check_offer($project($snapshot, $now)['status'] === $expected, 'consumer benefitText boundary ' . $length);
+}
+
 
 check_offer($project($base, $now - 1)['status'] === 'none', 'starts in the future');
 check_offer($project($base, strtotime($offer['endsAt']))['status'] === 'none', 'end exclusive');

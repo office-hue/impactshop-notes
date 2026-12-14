@@ -8,7 +8,7 @@ A WordPress új, nyilvános, csak olvasó `GET /wp-json/sharity/v1/shopping/merc
 | `none` | Friss, teljes, érvényes pillanatkép aktív ajánlat nélkül |
 | `unavailable` | Hiányzó, lejárt, hiányos vagy hibás pillanatkép, illetve sikertelen olvasás |
 
-A válasz öt mezője `schemaVersion`, `status`, `checkedAt`, `validUntil`, `offers`. A két dátum `unavailable` esetén null. Egy ajánlat kilenc mezője `id`, `merchantKey`, `merchantName`, `kind`, `benefitText`, `conditionsText`, `startsAt`, `endsAt` és `sourceUrl`. A kezdő másodperc még bekerül, a záró másodpercben az ajánlat már kikerül. A pillanatkép `validUntil` határa kizáró.
+A válasz öt mezője `schemaVersion`, `status`, `checkedAt`, `validUntil`, `offers`. A két dátum `unavailable` esetén null. Egy ajánlat kilenc mezője `id`, `merchantKey`, `merchantName`, `kind`, `benefitText`, `conditionsText`, `startsAt`, `endsAt` és `sourceUrl`. A `benefitText` legfeljebb 160 bájt. A `merchantKey` ASCII betűvel vagy számmal kezdődik, az engedélyezett további írásjelek azonosak a fogyasztóéval. A kezdő másodperc még bekerül, a záró másodpercben az ajánlat már kikerül. A pillanatkép `validUntil` határa kizáró.
 
 ## Frissítés és ellenőrzés
 

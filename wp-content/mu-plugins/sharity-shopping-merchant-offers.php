@@ -46,7 +46,7 @@ function sharity_shopping_merchant_offers_text(mixed $value, int $maxBytes): boo
 
 function sharity_shopping_merchant_offers_key(mixed $value): bool
 {
-    return is_string($value) && preg_match('/\A[A-Za-z0-9._:-]{1,128}\z/', $value) === 1;
+    return is_string($value) && preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $value) === 1;
 }
 
 function sharity_shopping_merchant_offers_source_valid(mixed $url, mixed $host): bool
@@ -130,7 +130,7 @@ function sharity_shopping_merchant_offers_project(mixed $snapshot, int $now): ar
             || !is_string($url) || !isset($approved[$key]['urls'][$url])
             || ($offer['merchantName'] ?? null) !== $approved[$key]['identity']['name']
             || !is_string($kind) || !preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/', $kind)
-            || !sharity_shopping_merchant_offers_text($offer['benefitText'] ?? null, 240)
+            || !sharity_shopping_merchant_offers_text($offer['benefitText'] ?? null, 160)
             || !sharity_shopping_merchant_offers_text($offer['conditionsText'] ?? null, 600)) {
             return $unavailable;
         }
