@@ -213,7 +213,7 @@ function impactshop_profile_ui_render(): void
         }
         var remaining = keepQuery(location.search), search = remaining ? '?'+remaining : '';
         if (search !== location.search) { try { history.replaceState(history.state,'',location.pathname+search+location.hash); } catch (_) {} }
-        var destinations = ['https://sharity.hu/vasarlasi-seged','https://sharity.hu/offerwall','https://sharity.hu/ngo-kartyak','https://sharity.hu/vallalasok','https://sharity.hu/hatas-korok','https://factlens.eu/factlens/vb-prod/'];
+        var destinations = ['https://sharity.hu/vasarlasi-seged','https://sharity.hu/offerwall','https://sharity.hu/ngo-kartyak','https://sharity.hu/vallalasok','https://sharity.hu/hatas-korok','https://factlens.eu/factlens/vb-prod/','https://sharity.hu/tippjatek'];
         function decorate(link, preferences) {
           var href = link.getAttribute('href'), hashAt = href.indexOf('#'), hash = hashAt < 0 ? '' : href.slice(hashAt), head = hashAt < 0 ? href : href.slice(0,hashAt), queryAt = head.indexOf('?'), base = queryAt < 0 ? head : head.slice(0,queryAt);
           if (preferences && destinations.indexOf(base) < 0) return;

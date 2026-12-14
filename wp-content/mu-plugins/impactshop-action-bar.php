@@ -58,7 +58,7 @@ function impactshop_action_bar_render(): void
     $shopping_assistant_url = 'https://sharity.hu/vasarlasi-seged';
     $offerwall_url = 'https://sharity.hu/offerwall';
     $ngo_card_url = 'https://sharity.hu/ngo-kartyak';
-    $tip_game_url = 'https://factlens.eu/factlens/vb-prod/';
+    $tip_game_url = 'https://sharity.hu/tippjatek';
     $commitments_url = 'https://sharity.hu/vallalasok';
     $account_url = home_url('/profil/#impactshop-account-top');
     $community_url = 'https://sharity.hu/hatas-korok';
@@ -742,7 +742,7 @@ function impactshop_action_bar_render(): void
       var PREFERENCE_DESTINATIONS = [
         'https://sharity.hu/vasarlasi-seged', 'https://sharity.hu/offerwall',
         'https://sharity.hu/ngo-kartyak', 'https://sharity.hu/vallalasok',
-        'https://sharity.hu/hatas-korok', 'https://factlens.eu/factlens/vb-prod/'
+        'https://sharity.hu/hatas-korok', 'https://factlens.eu/factlens/vb-prod/', 'https://sharity.hu/tippjatek'
       ];
       function readCookie(name) {
         try {

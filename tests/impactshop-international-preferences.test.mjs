@@ -16,7 +16,7 @@ const destinations = {
  'shopping-assistant': 'https://sharity.hu/vasarlasi-seged',
  offerwall: 'https://sharity.hu/offerwall', 'ngo-card': 'https://sharity.hu/ngo-kartyak',
  commitments: 'https://sharity.hu/vallalasok', community: 'https://sharity.hu/hatas-korok',
- 'tip-game': 'https://factlens.eu/factlens/vb-prod/',
+ 'tip-game': 'https://sharity.hu/tippjatek',
 };
 async function assertDock(page, language, currency) {
  for (const [id, href] of Object.entries(destinations))

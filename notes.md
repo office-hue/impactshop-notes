@@ -1,3 +1,7 @@
+## 2026-12-14 — A WordPress Tippjáték célcíme
+
+A lebegősáv Tippjáték-gombjának kanonikus célja és a Profil nyelvi dekorálása elkészült forrásban. Az éles WordPress sávhoz külön, egyetlen hunkból előállított payload kell. [Kiadási előkép és ellenőrzés](docs/protected-change-records/2026-12-14-tippjatek-wordpress-cta.md).
+
 ## 2026-12-13 — Sharity Vision Express kattintásra feloldott vendégút
 
 A meglévő vendégmodul a névtelen böngészős kattintás után rövid belső handoffot ad a változatlan continue végpontnak. A PHP- és elkülönített natív WP/MariaDB-próba kész. Az éles kapcsoló és a csatornaengedély függőben. [Szerződés és műveleti nyugta](docs/protected-change-records/2026-12-12-sharity-guest-visionexpress.md).
