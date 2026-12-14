@@ -1,3 +1,7 @@
+## 2026-12-14 — Tippjáték WordPress navigáció
+
+A kanonikus Tippjáték-link forráskész. A staging és az éles telepítés függőben. [Kiadási előkép és ellenőrzés](docs/protected-change-records/2026-12-14-tippjatek-wordpress-cta.md).
+
 ## 2026-12-13 — Vision Express kattintásra feloldott vendégút
 
 A kanonikus REST buy belépő helyi forrásjelölt. A natív, elkülönített 303→302, az exact szintetikus kötés és a cap igazolt. A partneri jóváhagyás, a böngészős és éles elfogadás függőben.
