@@ -1,3 +1,7 @@
+## 2026-12-15 — Civil Admin egyfájlos WordPress-csomag
+
+A meglévő loader helyén kiadható MU-forrásjelölt elkészült. A csomag helyi ellenőrzése és az alapból kikapcsolt REST-funkciók ellenpróbája sikeres. A csomag staging kiadása, az A/B elfogadás és az éles telepítés függőben. [Kiadási és visszaállítási rekord](docs/protected-change-records/2026-12-15-ngo-admin-one-file.md).
+
 ## 2026-12-15 — Profil vészkapcsoló
 
 A kérésre korlátozott elutasítás helyi forrásjelölt. A célzott PHP- és Profil-próbák átmentek. A független felülvizsgálat és az éles elfogadás függőben. [Kiadási előkép és ellenőrzés](docs/protected-change-records/2026-12-15-profile-safe-disable-request-scope.md).

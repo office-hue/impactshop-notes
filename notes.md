@@ -1,3 +1,7 @@
+## 2026-12-15 — Civil Admin egyfájlos WordPress-csomag
+
+A meglévő MU-belépő önállóan tölti be a #325 funkciókat. A csomag reprodukciója, a REST-regisztráció, a kikapcsolt működés és a visszaállítás kiadási feltételei a [rekordban](docs/protected-change-records/2026-12-15-ngo-admin-one-file.md) szerepelnek.
+
 ## 2026-12-15 — Profil vészkapcsoló
 
 A helyi jelölt csak az érintett kérésben tilt, amikor a REST-önellenőrzéshez hiányzik a szerver. A tartós védelmi átmenet rögzített okkódot és UTC-időt kap. [Teszt és visszaállítás](docs/protected-change-records/2026-12-15-profile-safe-disable-request-scope.md).
