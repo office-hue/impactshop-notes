@@ -6,6 +6,12 @@ Az additív `impactshop-program-terms.php` a meglévő, egy fájlra korlátozott
 
 A meglévő WordPress MU-belépő tartalmazza a #325 csomagot. A Bástya az egy fájl lenyomatát követi. Stagingen a betöltő előképe menthető és visszaállítható. Az éles előkép a fájl fizikai hiánya. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-15-ngo-admin-one-file.md).
 
+## 2026-12-15 — Sharity ChatKit WordPress-indító
+
+Az új `sharity-help-chat-launcher.php` az `app.sharity.hu` frontend `wp_footer` hookján fut. A `sharity_help_chat_launcher_enabled` opció alapból kikapcsolt. Engedélyezve is csak kifejezett nyitáskor tölti be a három rögzített Sharity-keretcím egyikét, `credentialless` és `no-referrer` beállítással. Támogatás hiányában az eredeti felület és CTA érhető el. A WordPress-munkamenet és az oldal kérésadatai nem kerülnek a keretbe.
+
+A helyi PHP-lint, a célteszt és a kódfájlok független felülvizsgálata kész. Az esetleges kiadás a meglévő egyfájlos Bástya-utat használja az exact előképpel, saját manifesttel, lenyomattal, PHP-linttel és `0444` móddal. [Preview-ellenőrzőlista és visszaállítás](protected-change-records/2026-12-15-sharity-help-chat-launcher.md).
+
 ## 2026-12-09 — Profil becenév írászár
 
 A staging rollback/újrakiadás alatt az elkülönített írászár és a
