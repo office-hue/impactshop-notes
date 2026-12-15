@@ -6,6 +6,10 @@ A forrásjelölt 61 célzott próbája átment. Az üres és az ajánlatot tarta
 
 A privát WP-CLI forrásjelölt elkészült. A szintetikus tesztek a pontos opció-előképet, az eseményismétlést és az idegen kiadói azonosító elutasítását ellenőrzik. Az első kiadói jóváhagyás, a telepítés és a napi író jogosultsága függőben. [Szerződés és ellenőrzés](docs/sharity-shopping-program-terms.md).
 
+## 2026-12-15 — Sharity ChatKit WordPress-indító
+
+A forrás és a célteszt helyben elkészült, a független kódreview lezárult. A valós WordPress-lábléc, a beágyazott anonim munkamenet és a CSP páros Preview-ellenőrzése függőben van. [Kiadási és visszaállítási feltételek](docs/bastion-guard-status.md#2026-12-15--sharity-chatkit-wordpress-indító).
+
 ## 2026-12-15 — Civil Admin elkülönített Preview
 
 A WordPress-belépő forrásjelöltje és hét célzott ellenőrzése elkészült. Az elkülönített HTTPS-cél, az üres adatbázis, a webes Preview és a kézi elfogadás függőben. Az éles #351 csomag telepítve és kikapcsolva marad. [Kiadási rekord](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md).
