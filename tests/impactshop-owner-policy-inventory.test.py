@@ -16,7 +16,7 @@ assert "token_get_all" in (ROOT / "scripts/impactshop-owner-policy-inventory.php
 assert "IMPACTSHOP_OWNER_POLICY_VERSION = 3" in POLICY
 assert "rest_request_before_callbacks" in POLICY
 assert "impactshop_owner_policy_runtime_self_test" in POLICY
-assert "impactshop_owner_policy_safe_disable_set(true)" in POLICY
+assert "impactshop_owner_policy_safe_disable_set(true, 'rest_route_missing')" in POLICY
 assert "service_auth" in POLICY and "admin_capability" in POLICY
 assert "explicitly_public_non_identity/read_only" in POLICY
 assert "access_code_exchange" in POLICY

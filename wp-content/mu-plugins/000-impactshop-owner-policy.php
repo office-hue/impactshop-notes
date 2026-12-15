@@ -174,13 +174,20 @@ function impactshop_owner_policy_for_request(WP_REST_Request $request): ?array
 
 function impactshop_owner_policy_safe_disabled(): bool
 {
-    return (bool) get_option(IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE_OPTION, false)
+    return !empty($GLOBALS['impactshop_owner_policy_rest_check_unavailable'])
+        || (bool) get_option(IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE_OPTION, false)
         || (defined('IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE') && IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE === true);
 }
 
-function impactshop_owner_policy_safe_disable_set(bool $enabled): void
+function impactshop_owner_policy_safe_disable_set(bool $enabled, string $reason = 'unclassified'): void
 {
-    update_option(IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE_OPTION, $enabled ? 1 : 0, false);
+    $was_disabled = $enabled && (bool) get_option(IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE_OPTION, false);
+    $updated = update_option(IMPACTSHOP_OWNER_POLICY_SAFE_DISABLE_OPTION, $enabled ? 1 : 0, false);
+    if ($enabled && !$was_disabled && $updated) {
+        $allowed_reasons = ['rest_server_invalid', 'rest_route_missing', 'rest_handler_mismatch'];
+        $reason = in_array($reason, $allowed_reasons, true) ? $reason : 'unclassified';
+        error_log('impactshop_owner_policy_safe_disable enabled reason=' . $reason . ' at=' . gmdate('Y-m-d\TH:i:s\Z'));
+    }
 }
 
 function impactshop_owner_policy_error(string $code = 'owner_policy_denied'): WP_Error
@@ -443,8 +450,13 @@ function impactshop_owner_policy_callback_manifest(): array
 function impactshop_owner_policy_runtime_self_test(): bool
 {
     global $wp_rest_server;
+    if ($wp_rest_server === null) {
+        // This request has no route inventory to check.
+        $GLOBALS['impactshop_owner_policy_rest_check_unavailable'] = true;
+        return false;
+    }
     if (!is_object($wp_rest_server) || !method_exists($wp_rest_server, 'get_routes')) {
-        impactshop_owner_policy_safe_disable_set(true);
+        impactshop_owner_policy_safe_disable_set(true, 'rest_server_invalid');
         return false;
     }
     $routes = (array) $wp_rest_server->get_routes();
@@ -458,7 +470,7 @@ function impactshop_owner_policy_runtime_self_test(): bool
             continue;
         }
         if (!isset($routes[$route])) {
-            impactshop_owner_policy_safe_disable_set(true);
+            impactshop_owner_policy_safe_disable_set(true, 'rest_route_missing');
             return false;
         }
         [$method] = explode(' ', $pattern, 2);
@@ -477,7 +489,7 @@ function impactshop_owner_policy_runtime_self_test(): bool
             }
         }
         if (!$method_registered || !$callback_registered) {
-            impactshop_owner_policy_safe_disable_set(true);
+            impactshop_owner_policy_safe_disable_set(true, 'rest_handler_mismatch');
             return false;
         }
     }

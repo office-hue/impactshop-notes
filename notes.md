@@ -1,3 +1,7 @@
+## 2026-12-15 — Profil vészkapcsoló
+
+A helyi jelölt csak az érintett kérésben tilt, amikor a REST-önellenőrzéshez hiányzik a szerver. A tartós védelmi átmenet rögzített okkódot és UTC-időt kap. [Teszt és visszaállítás](docs/protected-change-records/2026-12-15-profile-safe-disable-request-scope.md).
+
 ## 2026-12-14 — A WordPress Tippjáték célcíme
 
 A lebegősáv Tippjáték-gombjának kanonikus célja és a Profil nyelvi dekorálása elkészült forrásban. Az éles WordPress sávhoz külön, egyetlen hunkból előállított payload kell. [Kiadási előkép és ellenőrzés](docs/protected-change-records/2026-12-14-tippjatek-wordpress-cta.md).

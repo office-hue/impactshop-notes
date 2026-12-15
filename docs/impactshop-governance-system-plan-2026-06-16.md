@@ -1,3 +1,7 @@
+## 2026-12-15 — A Profil REST-önellenőrzésének határa
+
+A meglévő központi owner-policy a hiányzó REST-szerver miatt csak az érintett kérésben állítja meg a védett Profil-műveleteket. A kézi tartós tiltás és az igazolt eltérés kezelése megmarad. A sikeres tartós bekapcsolás naplózott, rögzített okkódot kap. [Forrás, ellenőrzés és visszaállítás](protected-change-records/2026-12-15-profile-safe-disable-request-scope.md).
+
 ## 2026-11-19 — Payout snapshot kölcsönzött natív olvasó
 
 A banki bridge előfeltételeként a meglévő payout/report és owner snapshot a saját query-jét adja a belső finance-reconcile olvasónak. Legacy default/DTO/digest változatlan, nincs banki egyeztetés vagy pénzügyi író. Két meglévő natív fixture: fallback-tripwire, aktív caller transaction, kapcsolatcsere, no-write/provider; a korábbi snapshot-race natív prepare horgon. Helyi PHP lint/diffcheck PASS; native SQL még NOT_RUN, az Airen hiányzó SDK/izolált MariaDB miatt a meglévő exact-pin CI szükséges. Független review P2 fixture-hook javítását visszaolvasás lezárta. Részletes scope/ellenőrzés/rollback/UI: `docs/protected-change-records/2026-11-19-donation-pinned-payout-read.md`. Nincs main-/éles ablak, merge/deploy/aktiválás vagy valós bankelfogadás.
