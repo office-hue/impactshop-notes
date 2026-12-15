@@ -75,6 +75,7 @@ $base = [
     'complete' => true,
     'checkedAt' => '2030-01-03T11:00:00Z',
     'validUntil' => '2030-01-04T00:00:00Z',
+    'authorityExpiresAt' => '2030-01-05T00:00:00Z',
     'approvedSources' => [$source],
     'offers' => [$offer],
 ];
@@ -114,6 +115,25 @@ check_offer($project(array_replace($base, ['complete' => false]), $now) === $una
 check_offer($project(array_replace($base, ['schemaVersion' => '1']), $now) === $unavailable, 'noncanonical schema');
 check_offer($project(array_replace($base, ['approvedSources' => [], 'offers' => []]), $now)['status'] === 'none', 'fresh complete empty option');
 check_offer($project(array_replace($base, ['approvedSources' => []]), $now) === $unavailable, 'no approval for nonempty option');
+
+$authorityExpiresAt = '2030-01-03T12:30:00Z';
+$authorityCutoff = strtotime($authorityExpiresAt);
+$shortAuthority = array_replace($base, ['authorityExpiresAt' => $authorityExpiresAt]);
+$emptyShortAuthority = array_replace($shortAuthority, ['approvedSources' => [], 'offers' => []]);
+foreach ([[$shortAuthority, 'available', [$offer]], [$emptyShortAuthority, 'none', []]] as [$snapshot, $status, $offers]) {
+    check_offer($project($snapshot, $authorityCutoff - 1) === [
+        'schemaVersion' => 1,
+        'status' => $status,
+        'checkedAt' => $snapshot['checkedAt'],
+        'validUntil' => $authorityExpiresAt,
+        'offers' => $offers,
+    ], $status . ' projects only the effective expiry one second before authority expiry');
+    check_offer($project($snapshot, $authorityCutoff) === $unavailable, $status . ' expires at the authority boundary');
+}
+check_offer($project($base, $now)['validUntil'] === $base['validUntil'], 'later authority cannot extend the review expiry');
+unset($emptyShortAuthority['authorityExpiresAt']);
+check_offer($project($emptyShortAuthority, $now) === $unavailable, 'empty snapshot without authority expiry is unavailable');
+check_offer($project($emptyShortAuthority + ['authorityExpiresAt' => 'not-a-date'], $now) === $unavailable, 'invalid authority expiry');
 
 foreach ([
     'private field' => $offer + ['mailInternalId' => 'private-fixture'],
