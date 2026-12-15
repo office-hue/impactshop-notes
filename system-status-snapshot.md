@@ -1,3 +1,7 @@
+## 2026-12-15 — Civil Admin elkülönített Preview
+
+A WordPress-belépő forrásjelöltje és hét célzott ellenőrzése elkészült. Az elkülönített HTTPS-cél, az üres adatbázis, a webes Preview és a kézi elfogadás függőben. Az éles #351 csomag telepítve és kikapcsolva marad. [Kiadási rekord](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md).
+
 ## 2026-12-15 — Civil Admin egyfájlos WordPress-csomag
 
 A meglévő loader helyén kiadható MU-forrásjelölt elkészült. A csomag helyi ellenőrzése és az alapból kikapcsolt REST-funkciók ellenpróbája sikeres. A csomag staging kiadása, az A/B elfogadás és az éles telepítés függőben. [Kiadási és visszaállítási rekord](docs/protected-change-records/2026-12-15-ngo-admin-one-file.md).
