@@ -1,3 +1,7 @@
+## 2026-12-15 — Civil Admin elkülönített Preview
+
+A WordPress Preview-belépő saját tesztkörnyezethez is köthető, a meglévő közös staging szabályai szerint. A cél, az ellenőrzés és a visszaállítás a [kiadási rekordban](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md) szerepel.
+
 ## 2026-12-15 — Civil Admin egyfájlos WordPress-csomag
 
 A meglévő MU-belépő önállóan tölti be a #325 funkciókat. A csomag reprodukciója, a REST-regisztráció, a kikapcsolt működés és a visszaállítás kiadási feltételei a [rekordban](docs/protected-change-records/2026-12-15-ngo-admin-one-file.md) szerepelnek.
