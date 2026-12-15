@@ -1,3 +1,7 @@
+## 2026-12-15 — Civil Admin egyfájlos kiadás
+
+A meglévő WordPress MU-belépő tartalmazza a #325 csomagot. A Bástya az egy fájl lenyomatát követi. Stagingen a betöltő előképe menthető és visszaállítható. Az éles előkép a fájl fizikai hiánya. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-15-ngo-admin-one-file.md).
+
 ## 2026-12-09 — Profil becenév írászár
 
 A staging rollback/újrakiadás alatt az elkülönített írászár és a
