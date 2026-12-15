@@ -1,3 +1,7 @@
+## 2026-12-15 — Profil vészkapcsoló
+
+A kérésre korlátozott elutasítás helyi forrásjelölt. A célzott PHP- és Profil-próbák átmentek. A független felülvizsgálat és az éles elfogadás függőben. [Kiadási előkép és ellenőrzés](docs/protected-change-records/2026-12-15-profile-safe-disable-request-scope.md).
+
 ## 2026-12-14 — Tippjáték WordPress navigáció
 
 A kanonikus Tippjáték-link forráskész. A staging és az éles telepítés függőben. [Kiadási előkép és ellenőrzés](docs/protected-change-records/2026-12-14-tippjatek-wordpress-cta.md).
