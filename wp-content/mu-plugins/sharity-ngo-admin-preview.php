@@ -16,8 +16,24 @@ const SHARITY_NGO_PREVIEW_INTENT = 'ngo-admin-preview';
 function sharity_ngo_preview_config(): ?array
 {
     global $wpdb;
-    if (!defined('DB_NAME') || DB_NAME !== 'sharityh_ngo_stage' || $wpdb->prefix !== 'stg_'
-        || rtrim((string) get_option('siteurl'), '/') !== SHARITY_NGO_PREVIEW_WP_ROOT) {
+    if (!defined('DB_NAME')) {
+        return null;
+    }
+
+    $target = match (DB_NAME) {
+        'sharityh_ngo_stage' => ['stg_', SHARITY_NGO_PREVIEW_WP_ROOT, 'https://app.sharity.hu'],
+        'sharityh_ngo_preview' => ['ngoprv_', 'https://ngo-preview.sharity.hu', 'https://ngo-preview.sharity.hu'],
+        default => null,
+    };
+    if ($target === null) {
+        return null;
+    }
+    [$prefix, $wordpressRoot, $wordpressOrigin] = $target;
+    if ($wpdb->prefix !== $prefix || rtrim((string) get_option('siteurl'), '/') !== $wordpressRoot) {
+        return null;
+    }
+    if (DB_NAME === 'sharityh_ngo_preview' && (wp_get_environment_type() !== 'staging'
+        || rtrim((string) get_option('home'), '/') !== $wordpressRoot)) {
         return null;
     }
 
@@ -36,7 +52,10 @@ function sharity_ngo_preview_config(): ?array
         return null;
     }
 
-    return ['origin' => $origin, 'key' => $key, 'owners' => $owners];
+    return [
+        'origin' => $origin, 'key' => $key, 'owners' => $owners,
+        'wordpress_root' => $wordpressRoot, 'wordpress_origin' => $wordpressOrigin, 'database' => DB_NAME,
+    ];
 }
 
 function sharity_ngo_preview_response($body, int $status): WP_REST_Response
@@ -91,7 +110,7 @@ function sharity_ngo_preview_prepare(WP_REST_Request $request): WP_REST_Response
         return sharity_ngo_preview_error(403);
     }
 
-    $action = SHARITY_NGO_PREVIEW_WP_ROOT . '/wp-json/sharity/v1' . SHARITY_NGO_PREVIEW_ROUTE . 'start';
+    $action = $config['wordpress_root'] . '/wp-json/sharity/v1' . SHARITY_NGO_PREVIEW_ROUTE . 'start';
     $html = '<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<title>Civil Admin tesztbelépés</title><h1>Civil Admin tesztbelépés</h1>'
         . '<form method="post" action="' . esc_attr($action) . '">';
@@ -120,7 +139,7 @@ function sharity_ngo_preview_serve_html(bool $served, $response, WP_REST_Request
     return $served;
 }
 
-function sharity_ngo_preview_connection(): ?mysqli
+function sharity_ngo_preview_connection(string $database): ?mysqli
 {
     global $wpdb;
     $db = $wpdb->dbh;
@@ -130,7 +149,7 @@ function sharity_ngo_preview_connection(): ?mysqli
     $check = $db->query($wpdb->prepare(
         'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
          AND TABLE_SCHEMA = %s AND ENGINE = %s AND TABLE_NAME IN (%s, %s, %s)',
-        'sharityh_ngo_stage',
+        $database,
         'InnoDB',
         $wpdb->prefix . 'impact_sharity_web_handoffs',
         $wpdb->prefix . 'impact_sharity_web_sessions',
@@ -152,7 +171,7 @@ function sharity_ngo_preview_start(WP_REST_Request $request): WP_REST_Response
     }
     $fields = sharity_ngo_preview_ticket($request->get_body_params(), $config);
     $owner = $_COOKIE['impactshop_pseudo_id'] ?? '';
-    if ($request->get_header('origin') !== 'https://app.sharity.hu' || $fields === null
+    if ($request->get_header('origin') !== $config['wordpress_origin'] || $fields === null
         || !is_string($owner) || !in_array($owner, $config['owners'], true)
         || !is_callable(['ImpactShop_Sharity_Web_Session', 'owner_grant_active'])
         || !function_exists('impactshop_identity_owner_current_valid_grant_hash')) {
@@ -165,7 +184,7 @@ function sharity_ngo_preview_start(WP_REST_Request $request): WP_REST_Response
             return sharity_ngo_preview_error(403);
         }
         global $wpdb;
-        $db = sharity_ngo_preview_connection();
+        $db = sharity_ngo_preview_connection($config['database']);
         if ($db === null) {
             return sharity_ngo_preview_error(503);
         }
@@ -220,7 +239,7 @@ function sharity_ngo_preview_exchange(WP_REST_Request $request): WP_REST_Respons
     $inTransaction = false;
     try {
         global $wpdb;
-        $db = sharity_ngo_preview_connection();
+        $db = sharity_ngo_preview_connection($config['database']);
         if ($db === null || !is_callable(['ImpactShop_Sharity_Web_Session', 'owner_grant_active'])
             || !is_callable(['ImpactShop_Sharity_Web_Session', 'subject_ref_for_pseudo'])) {
             return sharity_ngo_preview_error(503);
