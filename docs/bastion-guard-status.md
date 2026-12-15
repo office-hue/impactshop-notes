@@ -1,3 +1,7 @@
+## 2026-12-15 — Sharity partnerprogramok feltételei
+
+Az additív `impactshop-program-terms.php` a meglévő, egy fájlra korlátozott Bástya-utat használja. Az eredeti fizikai hiány, a saját manifest és lenyomat, a PHP-lint és a `0444` mód része a célzott elfogadásnak. Az egyetlen opció visszaállítását a fájl-visszaállítástól függetlenül a saját fizikai utólenyomat védi. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-15-shopping-program-terms.md).
+
 ## 2026-12-15 — Civil Admin egyfájlos kiadás
 
 A meglévő WordPress MU-belépő tartalmazza a #325 csomagot. A Bástya az egy fájl lenyomatát követi. Stagingen a betöltő előképe menthető és visszaállítható. Az éles előkép a fájl fizikai hiánya. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-15-ngo-admin-one-file.md).

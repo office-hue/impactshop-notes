@@ -1,3 +1,7 @@
+## 2026-12-15 — Sharity partnerprogramok privát WordPress-felülete
+
+A felülvizsgált esemény írása egyetlen saját opcióhoz és pontosan egyező kiadói ötöshöz kötött. A célteszt és a kiadási feltételek a [programfeltétel-szerződésben](docs/sharity-shopping-program-terms.md) szerepelnek.
+
 ## 2026-12-15 — Civil Admin elkülönített Preview
 
 A WordPress Preview-belépő saját tesztkörnyezethez is köthető, a meglévő közös staging szabályai szerint. A cél, az ellenőrzés és a visszaállítás a [kiadási rekordban](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md) szerepel.
