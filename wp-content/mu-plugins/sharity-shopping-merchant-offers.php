@@ -102,10 +102,15 @@ function sharity_shopping_merchant_offers_project(mixed $snapshot, int $now): ar
         return $unavailable;
     }
     $checkedAt = sharity_shopping_merchant_offers_date($snapshot['checkedAt'] ?? null);
-    $validUntil = sharity_shopping_merchant_offers_date($snapshot['validUntil'] ?? null);
+    $reviewExpiresAt = sharity_shopping_merchant_offers_date($snapshot['validUntil'] ?? null);
+    $authorityExpiresAt = sharity_shopping_merchant_offers_date($snapshot['authorityExpiresAt'] ?? null);
+    if ($reviewExpiresAt === null || $authorityExpiresAt === null) {
+        return $unavailable;
+    }
+    $validUntil = min($reviewExpiresAt, $authorityExpiresAt);
     $sources = $snapshot['approvedSources'] ?? null;
     $offers = $snapshot['offers'] ?? null;
-    if ($checkedAt === null || $validUntil === null || $checkedAt > $now || $now >= $validUntil
+    if ($checkedAt === null || $checkedAt > $now || $now >= $validUntil
         || !is_array($sources) || !array_is_list($sources) || count($sources) > 50
         || !is_array($offers) || !array_is_list($offers) || count($offers) > 50) {
         return $unavailable;
@@ -159,7 +164,7 @@ function sharity_shopping_merchant_offers_project(mixed $snapshot, int $now): ar
         'schemaVersion' => 1,
         'status' => $active === [] ? 'none' : 'available',
         'checkedAt' => $snapshot['checkedAt'],
-        'validUntil' => $snapshot['validUntil'],
+        'validUntil' => gmdate('Y-m-d\TH:i:s\Z', $validUntil),
         'offers' => $active,
     ];
     // The first-party consumer rejects responses above 64 KiB.

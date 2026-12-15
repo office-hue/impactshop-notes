@@ -1,3 +1,7 @@
+## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
+
+A forrásjelölt 61 célzott próbája átment. Az üres és az ajánlatot tartalmazó pillanatkép a jegyzék lejáratának pillanatában vált `unavailable` állapotra. A régi olvasó próbája igazolta a tárolt, rövidebb határt. A staging és az éles kiadás függőben van. [Ellenőrzési és visszaállítási szerződés](docs/sharity-merchant-offers.md).
+
 ## 2026-12-15 — Sharity partnerprogramok feltételei
 
 A privát WP-CLI forrásjelölt elkészült. A szintetikus tesztek a pontos opció-előképet, az eseményismétlést és az idegen kiadói azonosító elutasítását ellenőrzik. Az első kiadói jóváhagyás, a telepítés és a napi író jogosultsága függőben. [Szerződés és ellenőrzés](docs/sharity-shopping-program-terms.md).

@@ -1,3 +1,7 @@
+## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
+
+Az ajánlati olvasó az aláírt partnerjegyzék és a felülvizsgálat közül a korábbi lejáratot érvényesíti. Az opció előzetes szűkítése a korábbi olvasón is biztosítja a határt. [Kiadási sorrend és célteszt](docs/sharity-merchant-offers.md).
+
 ## 2026-12-15 — Sharity partnerprogramok privát WordPress-felülete
 
 A felülvizsgált esemény írása egyetlen saját opcióhoz és pontosan egyező kiadói ötöshöz kötött. A célteszt és a kiadási feltételek a [programfeltétel-szerződésben](docs/sharity-shopping-program-terms.md) szerepelnek.
