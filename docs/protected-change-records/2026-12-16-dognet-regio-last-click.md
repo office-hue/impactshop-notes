@@ -6,15 +6,21 @@ A védett `wp-content/mu-plugins/impactshop-dognet-points.php` a hiányzó, `nul
 
 A kockázat a téves felhasználói hozzárendelés, a dupla pont és a kézi felülvizsgálati állapot elvesztése. A célzott SQL-próba függő tételnél nulla pontot, jóváhagyásnál egyszeri pontot, ismétlésnél nulla további pontot, korábbi kézi tételnél változatlan állapotot és egyenleget igazolt.
 
+A követő javítás a capture előtt kihagyja az eredeti, pontosan ismétlődő P eseményt, ha az azonos gyökérhez és logikai azonosítóhoz már létezik a kézi, `attribution_missing` állapotú eredeti esemény üres token-lenyomattal. A tárolt nyers lenyomatnak is egyeznie kell. A módosult gazdasági adatokkal érkező P, a valódi A/D státuszváltás és az új rendelés a meglévő feldolgozáson megy tovább. Az adatbázis-olvasás hibájánál a legutolsó megerősített lap kurzora marad érvényben.
+
 ## Forrásellenőrzés
 
 Az exact runtime Git-blob `aec85a60286cb4c7e5dc51d73156e7f7ab1cffe5`. A két tesztfájl az eredeti Payment javítással bájtra egyezik. PHP-lint 3/3 és a provider-adapter fixture sikeres. A független forrásreview nem talált leletet. A Payment izolált MySQL-nyugtája 44 sikeres célzott ellenőrzést igazol. A teljes SQL-próba a tesztkörnyezet `@@in_transaction` kompatibilitási eltérésénél megállt.
+
+A követő jelölt runtime Git-blobja `ebd6cfa23e34b76eba200fe15aa6db704a26b471`. A független MySQL 9.5 és WPDB célpróba 53/53 sikeres. Az eredeti P-ismétlésnél nulla új esemény, várakozó tétel és ponttranzakció keletkezett, a kézi tétel bájtra azonos maradt. A módosult P és a későbbi A/D a meglévő kézi úton ment tovább, automatikus pontjóváírás nélkül. A későbbi külön rendelés és a kurzor is továbbhaladt. A Payment írásmentes éles nyugtája igazolta az eredeti függő esemény nyers és logikai egyezését.
 
 ## Kiadás és rollback
 
 A WordPress gazda külön felhatalmazással, tiszta főági előképből, az [egyfájlos production kiadási úton](../impactshop-deploy.md#rollback-truth) viheti ki a modult. A production preflight olvassa vissza a fájl SHA-256-át és írásvédelmét, a Dognet poll feltételét és cursorát, valamint a már kézi tétel állapotát és a pontegyenlegét. Az engedett poll- és cursorállapotot az írás előtt a gazda igazolja. A kiadás része az ellenőrzött távoli mentés, a compare-and-swap védelem és a PHP-lint. A kiadás után SHA, lint és `0444` visszaolvasás szükséges.
 
 A forrás normál PR-reverttel állítható vissza. A távoli restore az exact release ID és az alkalmazott SHA-256 ellenőrzése után az eredeti fájlverziót és fájlmódot állítja vissza. Eltérő élő SHA esetén az állapotot vissza kell olvasni. A fájlrestore utáni pontledger-ellenőrzés a meglévő, írásmentes olvasó úton történik.
+
+A követő forrás-PR külön telepítési jóváhagyást igényel. A telepítés előállapotában olvasd újra az igazolt kézi tétel státuszát és az eredeti P lenyomat egyezését. Eltérésnél az adott tételre nem alkalmazható a kihagyási bizonyíték. A poll és a kurzor állapotát csak olvasd vissza.
 
 ## Smoke és kézi ellenőrzőlista
 

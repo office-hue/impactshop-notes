@@ -130,12 +130,22 @@ check(str_contains($award['authority_ref'], ':329.93/1') && $mnb_requests === 1,
 class AwardSnapshotDatabase {
     public string $prefix = 'wp_'; public string $last_error = ''; public string $snapshot = '';
     public array $snapshots = []; public array $history = []; public array $args = []; public bool $owns = true;
+    public array $manualReplays = []; public bool $failManualRead = false; public bool $loseLockOnManualRead = false;
     public function prepare($sql, ...$args) { $this->args=$args; return $sql; }
     public function get_var($sql) {
         if (str_contains($sql,'IS_USED_LOCK')) return $this->owns ? 17 : 0;
         if (str_contains($sql,'GET_LOCK') || str_contains($sql,'RELEASE_LOCK')) return 1;
         if (str_contains($sql,'CONNECTION_ID')) return 17;
         if (str_contains($sql,'logical_id IN')) { foreach($this->args as $id){if(isset($this->history[$id])) return $this->history[$id];}return null; }
+        if (str_contains($sql, "reason='attribution_missing'")) {
+            check(str_contains($sql, "status='manual'") && str_contains($sql, "event_json,'$.kind'))='adjustment'")
+                && str_contains($sql, "event_json,'$.token_digest')) AS BINARY)=''")
+                && str_contains($sql, "event_json,'$.payload_ref')) AS BINARY)=%s LIMIT 1"),
+                'Replay lookup checks manual adjustment, token absence and exact original payload before taking its first match');
+            if ($this->failManualRead) { $this->last_error = 'fixture read failure'; return null; }
+            if ($this->loseLockOnManualRead) { $this->owns = false; }
+            return in_array($this->args, $this->manualReplays, true) ? 1 : null;
+        }
         return $this->snapshots[$this->args[0] ?? ''] ?? $this->snapshot;
     }
 }
@@ -238,6 +248,50 @@ $pages=[['data'=>[$row,$row],'meta'=>['last_id'=>100]]];check(impactshop_dognet_
 $pages=[new WP_Error('rate_limit','429')];$requests=[];
 check(impactshop_dognet_points_poll()['error']==='dognet_provider_request_failed' && count($requests)===1,'Provider failure no retry');
 $wpdb->owns=false;$pages=[['data'=>[]]];check(impactshop_dognet_points_poll()['error']==='dognet_lock_lost','Lost network-era lock cannot advance scan');$wpdb->owns=true;
+
+// An earlier unattributed adjustment can be rediscovered by a completed sweep.
+$legacy = array_replace($row, ['id'=>'500','order_id'=>'old-manual-fixture','data1'=>null,'rstatus'=>'P']);
+$legacyEvent = impactshop_dognet_points_event($legacy, '26081');
+check($legacyEvent['kind']==='adjustment' && $legacyEvent['provider_token']==='', 'Legacy input can produce an unattributed adjustment');
+$legacyLogical = hash('sha256', wp_json_encode(['dognet',$legacyEvent['namespace'],$legacyEvent['event_id'],'P']));
+$legacyRoot = hash('sha256', wp_json_encode(['dognet',$legacyEvent['namespace'],$legacyEvent['purchase_id']]));
+$wpdb->manualReplays = [[$legacyLogical, $legacyRoot, $legacyEvent['payload_ref']]];
+$replay = $legacy + ['last_click_data1'=>$token];
+$newPending = array_replace($replay, ['id'=>'501','order_id'=>'new-pending-fixture']);
+$newApproved = array_replace($replay, ['id'=>'502','order_id'=>'new-approved-fixture','rstatus'=>'A']);
+$pages = [['data'=>[$replay,$newPending,$newApproved],'meta'=>['last_id'=>502]],['data'=>[]]];
+$requests = $captured = [];
+$result = impactshop_dognet_points_poll();
+check($result['success'] && $result['captured']===2 && !isset($requests[0][2]['last_id'])
+    && $requests[1][2]['last_id']===502 && array_column($captured,'event_id')===['501','502']
+    && array_column($captured,'kind')===['pending','award'], 'Exact manual P replay has no capture while new fallback and approved rows progress');
+
+$changedPending = array_replace($replay, ['commission'=>'12']);
+$captured = [];
+$pages = [['data'=>[$changedPending],'meta'=>['last_id'=>500]],['data'=>[]]];
+check(impactshop_dognet_points_poll()['captured']===1 && $captured[0]['event_id']==='500', 'Changed raw pending economics keep the normal capture path');
+
+foreach (['A'=>'award','D'=>'adjustment'] as $status=>$kind) {
+    $captured = [];
+    $pages = [['data'=>[array_replace($replay,['rstatus'=>$status])],'meta'=>['last_id'=>500]],['data'=>[]]];
+    check(impactshop_dognet_points_poll()['captured']===1 && $captured[0]['kind']===$kind, 'Later provider revision is not dropped by the replay check');
+}
+
+$activeScan = ['v'=>1,'channel'=>'26081','cutover'=>$options['sharity_points_impactshop_cutover_utc'],
+    'upper'=>'2026-10-29 12:00:00','last_id'=>499,'state'=>'active'];
+foreach (['failManualRead'=>'dognet_manual_replay_read_unavailable','loseLockOnManualRead'=>'dognet_lock_lost'] as $fixture=>$reason) {
+    $wpdb->$fixture = true;
+    $options['impactshop_dognet_points_scan'] = $activeScan;
+    $captured = [];
+    $pages = [['data'=>[$replay],'meta'=>['last_id'=>500]],['data'=>[]]];
+    $result = impactshop_dognet_points_poll();
+    check($result['error']===$reason && !$captured && $options['impactshop_dognet_points_scan']['last_id']===499,
+        'Failed read or lost lock cannot capture the replay or advance the confirmed cursor');
+    $wpdb->$fixture = false;
+    $wpdb->last_error = '';
+    $wpdb->owns = true;
+}
+
 $options['impactshop_dognet_points_scan_from']='';$requests=[];check(impactshop_dognet_points_poll()['status']==='disabled' && !$requests,'Own scan switch disables without HTTP');
 // The real CJ poll must revisit locking dates and retain a partially completed page.
 function sharity_points_impactshop_cutover() { return get_option('sharity_points_impactshop_cutover_utc'); }

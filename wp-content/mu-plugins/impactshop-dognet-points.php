@@ -97,8 +97,7 @@ function impactshop_dognet_points_event(array $row, string $channel, ?array &$fx
         $event['original_purchase_at'] = (string) ($correlation['redirected_at'] ?? '');
     }
     // Include economic/identity changes even in a manual event, never volatile metadata.
-    $event['payload_ref'] = hash('sha256', wp_json_encode(array_intersect_key($row,
-        array_flip(['id','campaign_id','ad_channel_id','order_id','rstatus','rtype','commission','total_cost','created_at','date_approved','data1']))));
+    $event['payload_ref'] = impactshop_dognet_points_raw_payload_ref($row);
     if (!ctype_digit($id) || $id === '0' || !ctype_digit($campaign) || $campaign === '0'
         || (string) ($row['ad_channel_id'] ?? '') !== $channel || $order === '' || strlen($campaign . ':' . $order) > 256) {
         $event['manual_reason'] = 'dognet_identity_unverified'; return $event;
@@ -178,6 +177,34 @@ function impactshop_dognet_points_event(array $row, string $channel, ?array &$fx
     return $event;
 }
 
+function impactshop_dognet_points_raw_payload_ref(array $row): string
+{
+    return hash('sha256', wp_json_encode(array_intersect_key($row,
+        array_flip(['id','campaign_id','ad_channel_id','order_id','rstatus','rtype','commission','total_cost','created_at','date_approved','data1']))));
+}
+
+/** Leave the original manual pending event alone when only last-click fallback changed its interpretation. */
+function impactshop_dognet_points_is_manual_pending_replay(array $row, array $event): bool
+{
+    if ($event['kind'] !== 'pending' || ($row['data1'] ?? '') !== '' || $event['provider_token'] === '') {
+        return false;
+    }
+
+    $root = hash('sha256', wp_json_encode(['dognet', $event['namespace'], $event['purchase_id']]));
+    $logical = hash('sha256', wp_json_encode(['dognet', $event['namespace'], $event['event_id'], $event['revision']]));
+    global $wpdb;
+    $match = $wpdb->get_var($wpdb->prepare(
+        "SELECT 1 FROM {$wpdb->prefix}impactshop_point_changes
+         WHERE logical_id=%s AND root_id=%s AND status='manual' AND reason='attribution_missing'
+         AND JSON_UNQUOTE(JSON_EXTRACT(event_json,'$.kind'))='adjustment'
+         AND CAST(JSON_UNQUOTE(JSON_EXTRACT(event_json,'$.token_digest')) AS BINARY)=''
+         AND CAST(JSON_UNQUOTE(JSON_EXTRACT(event_json,'$.payload_ref')) AS BINARY)=%s LIMIT 1",
+        $logical, $root, impactshop_dognet_points_raw_payload_ref($row)
+    ));
+    if ($wpdb->last_error !== '') { throw new RuntimeException('dognet_manual_replay_read_unavailable'); }
+    return (string) $match === '1';
+}
+
 /** Four pages per normal cron; repeat interrupted pages, and revisit completed sweeps. */
 function impactshop_dognet_points_poll(): array
 {
@@ -243,7 +270,9 @@ function impactshop_dognet_points_poll(): array
                         if (!in_array($error->getMessage(), ['dognet_fx_budget','dognet_mnb_unavailable'], true)) { throw $error; }
                         $deferred = $error->getMessage(); continue;
                     }
+                    $skip = impactshop_dognet_points_is_manual_pending_replay($row, $event);
                     if (!$ownsLock()) { throw new RuntimeException('dognet_lock_lost'); }
+                    if ($skip) { continue; }
                     $result = sharity_points_impactshop_capture($event);
                     if (!($result['success'] ?? false)) { throw new RuntimeException('dognet_capture_failed'); }
                     ++$captured;

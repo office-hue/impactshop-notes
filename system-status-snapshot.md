@@ -2,6 +2,8 @@
 
 A védett Dognet-adapter forrásjelöltje kezeli az üres elsődleges attribúciós mezőt. Az éles telepítés és a pontpoll/cursor visszaolvasása függő. A kézi REGIO-tétel újrafeldolgozásához külön felhatalmazás kell. [Kiadási előkép](docs/protected-change-records/2026-12-16-dognet-regio-last-click.md).
 
+A pontos P-ismétlés elleni követő védelem helyi és izolált SQL-ellenőrzése sikeres. A forrás felülvizsgálata, a WordPress-telepítés és az éles elfogadás külön lépés.
+
 ## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
 
 A forrásjelölt 61 célzott próbája átment. Az üres és az ajánlatot tartalmazó pillanatkép a jegyzék lejáratának pillanatában vált `unavailable` állapotra. A régi olvasó próbája igazolta a tárolt, rövidebb határt. A staging és az éles kiadás függőben van. [Ellenőrzési és visszaállítási szerződés](docs/sharity-merchant-offers.md).

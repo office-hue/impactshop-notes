@@ -2,6 +2,8 @@
 
 A célzott adapterpróba és a független forrásreview sikeres. A Payment 44 izolált SQL-ellenőrzése igazolja az egyszeri jóváírást és a korábbi kézi státusz megőrzését. [Kiadási és visszaállítási rekord](docs/protected-change-records/2026-12-16-dognet-regio-last-click.md).
 
+A követő javítás 53 izolált SQL-ellenőrzése szerint a változatlan kézi P ismétlése nem hoz létre új feldolgozási sort és nem ír pontot. A megváltozott adatok és a valódi státuszváltások megőrzik a meglévő életciklust.
+
 ## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
 
 Az ajánlati olvasó az aláírt partnerjegyzék és a felülvizsgálat közül a korábbi lejáratot érvényesíti. Az opció előzetes szűkítése a korábbi olvasón is biztosítja a határt. [Kiadási sorrend és célteszt](docs/sharity-merchant-offers.md).
