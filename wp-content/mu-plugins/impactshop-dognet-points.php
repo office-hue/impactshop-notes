@@ -52,8 +52,11 @@ function impactshop_dognet_points_event(array $row, string $channel, ?array &$fx
     $order = is_string($row['order_id'] ?? null) ? $row['order_id'] : '';
     $purchase = $campaign . ':' . $order;
     if ($order === '' || strlen($purchase) > 256) { $purchase = 'unresolved:' . $id; }
-    $token = is_string($row['data1'] ?? null) ? $row['data1'] : '';
-    if (!preg_match('/^sat1_[A-Za-z0-9_-]{43}$/D', $token)) { $token = ''; }
+    $candidate = $row['data1'] ?? '';
+    if ($candidate === '') {
+        $candidate = $row['last_click_data1'] ?? '';
+    }
+    $token = is_string($candidate) && preg_match('/^sat1_[A-Za-z0-9_-]{43}$/D', $candidate) ? $candidate : '';
     $status = is_string($row['rstatus'] ?? null) ? $row['rstatus'] : '';
     $event = ['provider' => 'dognet', 'namespace' => 'impactshop:dognet:' . $channel,
         'purchase_id' => $purchase, 'event_id' => $id, 'revision' => in_array($status, ['P','A','D'], true) ? $status : 'unknown',

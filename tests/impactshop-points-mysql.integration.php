@@ -503,6 +503,39 @@ $dn['rstatus']='A';$dn['order_id']='pending-corrected';
 $blocked=captured(impactshop_dognet_points_event($dn,'26081'));$manager->apply_impactshop_event($blocked,$run);
 check(eventRow($blocked)['root_id']===eventRow($validPending)['root_id'] && eventRow($blocked)['status']==='manual' && total()===$beforeDognet+4000,'Raw ID changing order P to A quarantines original root');
 
+// Reproduce the REGIO field shape with synthetic identifiers and a fixed FX fixture.
+$regio = array_replace($dn, ['id'=>'504','order_id'=>'regio-fixture','data1'=>null,'last_click_data1'=>$dognetToken,
+    'rstatus'=>'P','commission'=>'2.39','total_cost'=>'29.91']);
+$beforeRegio = total();
+$regioPending = captured(impactshop_dognet_points_event($regio, '26081'));
+$r = $manager->apply_impactshop_event($regioPending, $run);
+check($r['success'] && eventRow($regioPending)['status'] === 'applied' && total() === $beforeRegio,
+    'REGIO-shaped pending row binds the profile and posts zero points');
+check(captured(impactshop_dognet_points_event($regio, '26081')) === $regioPending, 'REGIO-shaped pending replay keeps one event');
+$regio['rstatus'] = 'A';
+$regioFinal = captured(impactshop_dognet_points_event($regio, '26081'));
+$r = $manager->apply_impactshop_event($regioFinal, $run);
+check($r['success'] && $r['actual_delta'] === 478 && total() === $beforeRegio + 478, 'Synthetic REGIO approval records its award once');
+check(captured(impactshop_dognet_points_event($regio, '26081')) === $regioFinal
+    && $manager->apply_impactshop_event($regioFinal, $run)['duplicate'] && total() === $beforeRegio + 478,
+    'Same last-click approval cannot duplicate the points');
+
+$regio['id'] = '505';
+$regio['order_id'] = 'regio-existing-manual-fixture';
+$regio['rstatus'] = 'P';
+$beforeRecovery = total();
+$oldRegio = $regio;
+unset($oldRegio['last_click_data1']);
+$oldRegioId = captured(impactshop_dognet_points_event($oldRegio, '26081'));
+$manager->apply_impactshop_event($oldRegioId, $run);
+check(eventRow($oldRegioId)['reason'] === 'attribution_missing', 'Original REGIO-shaped capture reproduces the manual reason');
+$regio['rstatus'] = 'A';
+$newRegioId = captured(impactshop_dognet_points_event($regio, '26081'));
+$manager->apply_impactshop_event($newRegioId, $run);
+check(eventRow($newRegioId)['root_id'] === eventRow($oldRegioId)['root_id']
+    && eventRow($newRegioId)['status'] === 'manual' && total() === $beforeRecovery,
+    'Fallback leaves the already-manual settlement under review and cannot post points');
+
 // Full signed partner receiver -> durable capture -> real SQL settlement.
 // Only this disposable database enables the synthetic partner lane.
 class WP_Error {
