@@ -9,6 +9,11 @@ if ($port === false || $port === 3306) {
 }
 
 define('ABSPATH', dirname(__DIR__) . '/');
+$isolatedPreview = ($argv[1] ?? '') === '--isolated-preview';
+if ($isolatedPreview) {
+    define('DB_NAME', 'sharityh_ngo_preview');
+    $_SERVER['HTTP_HOST'] = 'ngo-preview.sharity.hu';
+}
 $root = sys_get_temp_dir() . '/ngo_advice_' . bin2hex(random_bytes(6));
 if (!mkdir($root, 0700)) {
     throw new RuntimeException('Cannot initialize private test storage.');
@@ -59,6 +64,8 @@ $actions = [];
 $routes = [];
 $filters = [];
 function get_option(string $key, mixed $default = false): mixed { return $GLOBALS['options'][$key] ?? $default; }
+function wp_get_environment_type(): string { return 'staging'; }
+function is_ssl(): bool { return true; }
 function add_action(string $name, callable $action): void { $GLOBALS['actions'][$name][] = $action; }
 function add_filter(string $name, callable $filter): void { $GLOBALS['filters'][$name][] = $filter; }
 function register_rest_route(string $namespace, string $route, array $handlers): void { $GLOBALS['routes'][$route] = $handlers; }
@@ -113,6 +120,9 @@ function call_mini(string $method, int $ngo, string $id, string $body = '', int 
 }
 
 require ABSPATH . 'wp-content/mu-plugins/sharity-ngo-admin.php';
+if ($isolatedPreview) {
+    require ABSPATH . 'wp-content/mu-plugins/sharity-ngo-admin-preview.php';
+}
 
 function check(bool $condition, string $message): void
 {
@@ -147,32 +157,75 @@ function expect_status(WP_REST_Response $response, int $status, string $descript
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $db = new mysqli('127.0.0.1', 'root', 'isolated-donation-test-only', '', $port);
-$schema = 'ngo_advice_test_' . bin2hex(random_bytes(6));
+$schema = $isolatedPreview ? DB_NAME : 'ngo_advice_test_' . bin2hex(random_bytes(6));
 $db->query("CREATE DATABASE {$schema}");
 try {
     $db->select_db($schema);
-    $wpdb = (object) ['dbh' => $db, 'prefix' => 'fixture_', 'options' => 'fixture_options'];
-    $db->query("CREATE TABLE fixture_sharity_ngo_catalog (sharity_ngo_id bigint unsigned PRIMARY KEY, is_active tinyint NOT NULL) ENGINE=InnoDB");
-    $db->query("CREATE TABLE fixture_sharity_ngo_representation (
+    $prefix = $isolatedPreview ? 'ngoprv_' : 'fixture_';
+    $wpdb = (object) ['dbh' => $db, 'prefix' => $prefix, 'options' => 'fixture_options'];
+    $db->query("CREATE TABLE {$prefix}sharity_ngo_catalog (sharity_ngo_id bigint unsigned PRIMARY KEY, is_active tinyint NOT NULL) ENGINE=InnoDB");
+    $db->query("CREATE TABLE {$prefix}sharity_ngo_representation (
         id bigint unsigned PRIMARY KEY, ngo_id bigint unsigned NOT NULL, subject_ref char(76) NOT NULL,
         state varchar(8) NOT NULL, open_slot tinyint NULL
     ) ENGINE=InnoDB");
     $db->query("CREATE TABLE fixture_grants (grant_hash char(64) PRIMARY KEY, pseudo varchar(32) NOT NULL,
         state varchar(10) NOT NULL, revoked_at datetime NULL, expires_at datetime NOT NULL) ENGINE=InnoDB");
     $db->query("CREATE TABLE fixture_options (option_name varchar(191) PRIMARY KEY, option_value longtext NOT NULL) ENGINE=InnoDB");
-    $db->query("INSERT INTO fixture_sharity_ngo_catalog VALUES (42,1),(99,1)");
+    $db->query("INSERT INTO {$prefix}sharity_ngo_catalog VALUES (42,1),(99,1)");
     foreach (['a' => [42, 101], 'b' => [99, 202]] as $actor => [$ngo, $representation]) {
         $subject = 'hmac-sha256:' . str_repeat($actor, 64);
         $grant = str_repeat($actor, 64);
-        $db->execute_query("INSERT INTO fixture_sharity_ngo_representation VALUES (?, ?, ?, 'active', 1)", [$representation, $ngo, $subject]);
-        $db->execute_query("INSERT INTO fixture_grants VALUES (?, ?, 'active', NULL, UTC_TIMESTAMP() + INTERVAL 1 DAY)", [$grant, $actor]);
-        ImpactShop_Sharity_Web_Session::$sessions[$actor] = ['pseudo_id' => $actor, 'subject_ref' => $subject, 'owner_grant_hash' => $grant];
+        $pseudo = $isolatedPreview ? 'preview000' . $actor : $actor;
+        $db->execute_query("INSERT INTO {$prefix}sharity_ngo_representation VALUES (?, ?, ?, 'active', 1)", [$representation, $ngo, $subject]);
+        $db->execute_query("INSERT INTO fixture_grants VALUES (?, ?, 'active', NULL, UTC_TIMESTAMP() + INTERVAL 1 DAY)", [$grant, $pseudo]);
+        ImpactShop_Sharity_Web_Session::$sessions[$actor] = ['pseudo_id' => $pseudo, 'subject_ref' => $subject, 'owner_grant_hash' => $grant];
     }
     foreach ($actions['rest_api_init'] as $register) {
         $register();
     }
     sharity_ngo_admin_advice_schema_apply();
     sharity_ngo_admin_advice_schema_apply();
+    if ($isolatedPreview) {
+        $options['home'] = $options['siteurl'] = 'https://ngo-preview.sharity.hu';
+        $options['sharity_ngo_admin_preview_auth'] = [
+            'origin' => 'https://ngo-fixture.vercel.app', 'key' => str_repeat('k', 43),
+            'owners' => ['preview000a', 'preview000b'],
+        ];
+        $options['sharity_ngo_admin_representation_enabled'] = 'pilot';
+        $pairs = [[42, 101], [99, 202]];
+        $options['sharity_ngo_admin_advice'] = ['mode' => 'intake', 'participants' => $pairs];
+        expect_status(call_advice('POST', '/42/cases', 'a', '', ['idempotency-key' => 'synthetic-key-0001']), 404, 'Intake cannot open on Preview');
+        $options['sharity_ngo_admin_advice']['mode'] = 'synthetic_read_only';
+
+        $cases = sharity_ngo_admin_advice_tables()['cases'];
+        $aId = str_repeat('a', 32);
+        $bId = str_repeat('b', 32);
+        foreach ([$aId => [42, 101, 'a'], $bId => [99, 202, 'b']] as $id => [$ngo, $representation, $actor]) {
+            $db->execute_query("INSERT INTO {$cases} (id, ngo_id, representation_id, grant_hash, request_key, created_at)
+                VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())", [$id, $ngo, $representation, str_repeat($actor, 64), hash('sha256', $id)]);
+        }
+        $snapshot = static fn(): array => $db->query("SELECT * FROM {$cases} ORDER BY id")->fetch_all(MYSQLI_ASSOC);
+        $before = $snapshot();
+        foreach (['a' => [42, $aId, 99, $bId], 'b' => [99, $bId, 42, $aId]] as $actor => [$ngo, $own, $otherNgo, $other]) {
+            $ownPath = "/{$ngo}/cases/{$own}";
+            $scope = expect_status(call_advice('GET', '', $actor), 200, 'Own Preview scope');
+            check($scope->data['mode'] === 'synthetic_read_only' && $scope->data['can_write'] === false, 'Preview scope is writable');
+            $list = expect_status(call_advice('GET', "/{$ngo}/cases", $actor), 200, 'Own list');
+            check(array_column($list->data['cases'], 'case_id') === [$own], 'Foreign case leaked into list');
+            check(expect_status(call_advice('GET', $ownPath, $actor), 200, 'Own detail')->data['case_id'] === $own, 'Wrong Preview detail');
+            expect_status(call_advice('GET', "/{$otherNgo}/cases/{$other}", $actor), 404, 'Foreign NGO detail');
+            expect_status(call_advice('GET', "/{$ngo}/cases/{$other}", $actor), 404, 'Foreign case under own NGO');
+            foreach ([['POST', "/{$ngo}/cases"], ['POST', $ownPath . '/submit'], ['POST', $ownPath . '/files/1'], ['GET', $ownPath . '/files/1']] as [$method, $path]) {
+                expect_status(call_advice($method, $path, $actor), 404, 'Preview business or attachment route');
+            }
+        }
+        expect_status(call_advice('GET', '', 'missing'), 401, 'Anonymous Preview');
+        $db->query("UPDATE fixture_grants SET state = 'revoked' WHERE pseudo = 'preview000b'");
+        expect_status(call_advice('GET', "/99/cases/{$bId}", 'b'), 403, 'Revoked Preview owner');
+        check($snapshot() === $before, 'Preview request wrote to case storage');
+        echo "NGO advice synthetic read-only MySQL OK (two owners, own and cross scope, no case writes)\n";
+        return;
+    }
     expect_status(call_advice('GET', '', 'a'), 404, 'Off by default');
     save_fixture_option('sharity_ngo_admin_representation_enabled', 'pilot');
     save_fixture_option('sharity_ngo_admin_advice', ['mode' => 'synthetic_read_only', 'participants' => [[42, 101], [99, 202]]]);

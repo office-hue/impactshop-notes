@@ -14,12 +14,20 @@ final class Sharity_NGO_Advice_Download extends WP_REST_Response
 
 function sharity_ngo_admin_advice_config(): ?array
 {
-    return sharity_ngo_admin_advice_normalize_config(
-        get_option('sharity_ngo_admin_advice', []), get_option('sharity_ngo_admin_representation_enabled')
+    $isolated = (defined('DB_NAME') && DB_NAME === 'sharityh_ngo_preview')
+        || (function_exists('sharity_ngo_preview_isolated_request') && sharity_ngo_preview_isolated_request());
+    $config = sharity_ngo_admin_advice_normalize_config(
+        get_option('sharity_ngo_admin_advice', []), get_option('sharity_ngo_admin_representation_enabled'),
+        $isolated ? 'synthetic_read_only' : 'intake'
     );
+    if (!$isolated || $config === null) {
+        return $config;
+    }
+    $preview = function_exists('sharity_ngo_preview_isolated_read_config') ? sharity_ngo_preview_isolated_read_config() : null;
+    return $preview === null ? null : $config + ['owners' => $preview['owners'], 'database' => $preview['database']];
 }
 
-function sharity_ngo_admin_advice_normalize_config(mixed $config, mixed $representationMode): ?array
+function sharity_ngo_admin_advice_normalize_config(mixed $config, mixed $representationMode, string $allowedMode = 'intake'): ?array
 {
     if (!is_array($config)) {
         return null;
@@ -27,7 +35,8 @@ function sharity_ngo_admin_advice_normalize_config(mixed $config, mixed $represe
     $mode = $config['mode'] ?? null;
     $pairs = $config['participants'] ?? null;
     if (!in_array($representationMode, ['1', 'pilot'], true)
-        || $mode !== 'intake'
+        || ($allowedMode === 'synthetic_read_only' && $representationMode !== 'pilot')
+        || $mode !== $allowedMode
         || !is_array($pairs) || !array_is_list($pairs) || count($pairs) !== 2) {
         return null;
     }
@@ -168,6 +177,10 @@ function sharity_ngo_admin_advice_route(WP_REST_Request $request, string $operat
     if ($config === null) {
         return sharity_ngo_admin_error('advice_not_available', 404);
     }
+    $readOnly = $config['mode'] === 'synthetic_read_only';
+    if ($readOnly && ($request->get_method() !== 'GET' || !in_array($operation, ['scope', 'list', 'read'], true))) {
+        return sharity_ngo_admin_error('case_not_found', 404);
+    }
     if (!in_array($request->get_method(), ['GET', 'POST'], true)) {
         return sharity_ngo_admin_error('method_not_allowed', 405);
     }
@@ -175,12 +188,18 @@ function sharity_ngo_admin_advice_route(WP_REST_Request $request, string $operat
     if ($session instanceof WP_REST_Response) {
         return $session;
     }
+    if ($readOnly && !in_array($session['pseudo_id'] ?? null, $config['owners'], true)) {
+        return sharity_ngo_admin_error('case_not_found', 404);
+    }
     if (!is_string($session['pseudo_id'] ?? null) || !is_callable(['ImpactShop_Sharity_Web_Session', 'owner_grant_active'])
         || !function_exists('impactshop_identity_owner_grant_table')) {
         return sharity_ngo_admin_error('advice_unavailable', 503);
     }
     try {
         $db = sharity_ngo_admin_advice_db();
+        if ($readOnly && $db->query('SELECT DATABASE()')->fetch_row()[0] !== $config['database']) {
+            return sharity_ngo_admin_error('advice_unavailable', 503);
+        }
         $tables = sharity_ngo_admin_advice_tables();
         sharity_ngo_admin_advice_check_engines($db, [...array_values($tables), impactshop_identity_owner_grant_table()]);
         return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $tables): WP_REST_Response {
@@ -199,7 +218,8 @@ function sharity_ngo_admin_advice_route(WP_REST_Request $request, string $operat
                 return sharity_ngo_admin_error('case_not_found', 404);
             }
             if ($operation === 'scope') {
-                return sharity_ngo_admin_response(['ok' => true, 'ngo_id' => $scope['ngo_id'], 'mode' => $config['mode']]);
+                return sharity_ngo_admin_response(['ok' => true, 'ngo_id' => $scope['ngo_id'], 'mode' => $config['mode']]
+                    + ($config['mode'] === 'synthetic_read_only' ? ['can_write' => false] : []));
             }
             if ($operation === 'create') {
                 return sharity_ngo_admin_advice_create($db, $scope, $request);

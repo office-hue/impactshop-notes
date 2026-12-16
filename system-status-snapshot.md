@@ -2607,3 +2607,6 @@ PHP- és JS-forrásjelölt készült a natív Profilból a nyilvános Tippjáté
 ## 2026-12-14 — Jóváhagyott kereskedői ajánlatok
 
 A nyilvános WordPress-olvasó és a célteszt helyi forrásjelölt. A staging, éles kiadás és tényleges kereskedői adatok beállítása függőben. [Műveleti szerződés](docs/sharity-merchant-offers.md).
+## 2026-12-16 — Civil Admin #352 csak olvasó Preview
+
+A forrásjelölt kizárólag az elkülönített Preview célon engedi a szintetikus A/B ügyolvasást, üzleti módosítás és mellékletelérés nélkül. Lokális MySQL és PHP célpróba sikeres. A zárt Preview bootstrap és a páros éles próba függőben van. [Elfogadási feltételek](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md)
