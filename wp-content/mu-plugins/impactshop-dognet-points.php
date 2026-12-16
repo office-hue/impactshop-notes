@@ -183,10 +183,12 @@ function impactshop_dognet_points_raw_payload_ref(array $row): string
         array_flip(['id','campaign_id','ad_channel_id','order_id','rstatus','rtype','commission','total_cost','created_at','date_approved','data1']))));
 }
 
-/** Leave the original manual pending event alone when only last-click fallback changed its interpretation. */
+/** Keep an exact manual raw-P replay out of capture when only last-click attribution changed. */
 function impactshop_dognet_points_is_manual_pending_replay(array $row, array $event): bool
 {
-    if ($event['kind'] !== 'pending' || ($row['data1'] ?? '') !== '' || $event['provider_token'] === '') {
+    $unsupportedSale = $event['kind'] === 'adjustment' && $event['manual_reason'] === 'dognet_sale_unverified';
+    if ($event['revision'] !== 'P' || ($event['kind'] !== 'pending' && !$unsupportedSale)
+        || ($row['data1'] ?? '') !== '' || $event['provider_token'] === '') {
         return false;
     }
 
