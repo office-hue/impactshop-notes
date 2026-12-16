@@ -4,6 +4,8 @@ A célzott adapterpróba és a független forrásreview sikeres. A Payment 44 iz
 
 A követő javítás 53 izolált SQL-ellenőrzése szerint a változatlan kézi P ismétlése nem hoz létre új feldolgozási sort és nem ír pontot. A megváltozott adatok és a valódi státuszváltások megőrzik a meglévő életciklust.
 
+A #357 új regressziós próbája az `adjustment / dognet_sale_unverified` ágat is ellenőrzi. Az eredeti forráson reprodukálható az új esemény, a javított jelölt 32 izolált SQL-ellenőrzésén mindkét beolvasás változatlan eseményt, gyökérverziót és egyenleget hagyott.
+
 ## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
 
 Az ajánlati olvasó az aláírt partnerjegyzék és a felülvizsgálat közül a korábbi lejáratot érvényesíti. Az opció előzetes szűkítése a korábbi olvasón is biztosítja a határt. [Kiadási sorrend és célteszt](docs/sharity-merchant-offers.md).

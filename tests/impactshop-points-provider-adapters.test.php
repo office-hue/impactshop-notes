@@ -277,6 +277,33 @@ foreach (['A'=>'award','D'=>'adjustment'] as $status=>$kind) {
     check(impactshop_dognet_points_poll()['captured']===1 && $captured[0]['kind']===$kind, 'Later provider revision is not dropped by the replay check');
 }
 
+// Unsupported sale types preserve a raw P as an adjustment even after last-click attribution.
+$adjustment = array_replace($legacy, ['id'=>'9357001', 'order_id'=>'regio-adjustment-replay-fixture',
+    'rtype'=>'L', 'commission'=>'2.39', 'total_cost'=>'29.91', 'date_approved'=>null]);
+$adjustedReplay = $adjustment + ['last_click_data1'=>$token];
+$oldAdjustment = impactshop_dognet_points_event($adjustment, '26081');
+$newAdjustment = impactshop_dognet_points_event($adjustedReplay, '26081');
+check($newAdjustment['kind']==='adjustment' && $newAdjustment['revision']==='P'
+    && $newAdjustment['manual_reason']==='dognet_sale_unverified' && $newAdjustment['provider_token']===$token
+    && $oldAdjustment['provider_token']==='' && $oldAdjustment['payload_ref']===$newAdjustment['payload_ref'],
+    'Exact raw P adjustment keeps its original fingerprint after last-click fallback');
+$adjustmentRoot = hash('sha256', wp_json_encode(['dognet',$oldAdjustment['namespace'],$oldAdjustment['purchase_id']]));
+$adjustmentLogical = hash('sha256', wp_json_encode(['dognet',$oldAdjustment['namespace'],$oldAdjustment['event_id'],'P']));
+$wpdb->manualReplays[] = [$adjustmentLogical, $adjustmentRoot, $oldAdjustment['payload_ref']];
+for ($sweep = 0; $sweep < 2; ++$sweep) {
+    $requests = $captured = [];
+    $pages = [['data'=>[$adjustedReplay],'meta'=>['last_id'=>9357001]],['data'=>[]]];
+    $result = impactshop_dognet_points_poll();
+    check($result['success'] && $result['status']==='completed' && $result['captured']===0 && !$captured
+        && !isset($requests[0][2]['last_id']) && $requests[1][2]['last_id']===9357001,
+        'Each exact manual P adjustment sweep advances without capture');
+}
+$changedAdjustment = array_replace($adjustedReplay, ['commission'=>'2.40']);
+$captured = [];
+$pages = [['data'=>[$changedAdjustment],'meta'=>['last_id'=>9357001]],['data'=>[]]];
+check(impactshop_dognet_points_poll()['captured']===1 && $captured[0]['manual_reason']==='dognet_sale_unverified',
+    'A changed raw P adjustment fingerprint keeps the normal capture path');
+
 $activeScan = ['v'=>1,'channel'=>'26081','cutover'=>$options['sharity_points_impactshop_cutover_utc'],
     'upper'=>'2026-10-29 12:00:00','last_id'=>499,'state'=>'active'];
 foreach (['failManualRead'=>'dognet_manual_replay_read_unavailable','loseLockOnManualRead'=>'dognet_lock_lost'] as $fixture=>$reason) {

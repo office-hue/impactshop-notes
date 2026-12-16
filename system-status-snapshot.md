@@ -4,6 +4,8 @@ A védett Dognet-adapter forrásjelöltje kezeli az üres elsődleges attribúci
 
 A pontos P-ismétlés elleni követő védelem helyi és izolált SQL-ellenőrzése sikeres. A forrás felülvizsgálata, a WordPress-telepítés és az éles elfogadás külön lépés.
 
+A pontos P-védelem helyi javítása a `dognet_sale_unverified` kézi korrekcióra is kiterjed. Két izolált SQL-beolvasás után az eredeti kézi esemény és a gyökér verziója egyezett az előképpel, az esemény- és pontnapló változása nulla. Az új javítás forrásjóváhagyása és az éles műveletek függőben vannak.
+
 ## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
 
 A forrásjelölt 61 célzott próbája átment. Az üres és az ajánlatot tartalmazó pillanatkép a jegyzék lejáratának pillanatában vált `unavailable` állapotra. A régi olvasó próbája igazolta a tárolt, rövidebb határt. A staging és az éles kiadás függőben van. [Ellenőrzési és visszaállítási szerződés](docs/sharity-merchant-offers.md).
