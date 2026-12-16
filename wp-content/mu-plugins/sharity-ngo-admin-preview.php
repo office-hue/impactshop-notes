@@ -12,6 +12,8 @@ const SHARITY_NGO_PREVIEW_WP_ROOT = 'https://app.sharity.hu/impactshop-staging';
 const SHARITY_NGO_PREVIEW_ROUTE = '/ngo-admin/preview-handoff/';
 const SHARITY_NGO_PREVIEW_CALLBACK = '/api/sharity/ngo-admin/session/callback';
 const SHARITY_NGO_PREVIEW_INTENT = 'ngo-admin-preview';
+const SHARITY_NGO_PREVIEW_ISOLATED_HOST = 'ngo-preview.sharity.hu';
+const SHARITY_NGO_PREVIEW_ISOLATED_DB = 'sharityh_ngo_preview';
 
 function sharity_ngo_preview_config(): ?array
 {
@@ -22,7 +24,7 @@ function sharity_ngo_preview_config(): ?array
 
     $target = match (DB_NAME) {
         'sharityh_ngo_stage' => ['stg_', SHARITY_NGO_PREVIEW_WP_ROOT, 'https://app.sharity.hu'],
-        'sharityh_ngo_preview' => ['ngoprv_', 'https://ngo-preview.sharity.hu', 'https://ngo-preview.sharity.hu'],
+        SHARITY_NGO_PREVIEW_ISOLATED_DB => ['ngoprv_', 'https://' . SHARITY_NGO_PREVIEW_ISOLATED_HOST, 'https://' . SHARITY_NGO_PREVIEW_ISOLATED_HOST],
         default => null,
     };
     if ($target === null) {
@@ -32,7 +34,7 @@ function sharity_ngo_preview_config(): ?array
     if ($wpdb->prefix !== $prefix || rtrim((string) get_option('siteurl'), '/') !== $wordpressRoot) {
         return null;
     }
-    if (DB_NAME === 'sharityh_ngo_preview' && (wp_get_environment_type() !== 'staging'
+    if (DB_NAME === SHARITY_NGO_PREVIEW_ISOLATED_DB && (wp_get_environment_type() !== 'staging'
         || rtrim((string) get_option('home'), '/') !== $wordpressRoot)) {
         return null;
     }
@@ -57,6 +59,44 @@ function sharity_ngo_preview_config(): ?array
         'wordpress_root' => $wordpressRoot, 'wordpress_origin' => $wordpressOrigin, 'database' => DB_NAME,
     ];
 }
+
+function sharity_ngo_preview_isolated_request(): bool
+{
+    return (defined('DB_NAME') && DB_NAME === SHARITY_NGO_PREVIEW_ISOLATED_DB)
+        || ($_SERVER['HTTP_HOST'] ?? '') === SHARITY_NGO_PREVIEW_ISOLATED_HOST;
+}
+
+function sharity_ngo_preview_isolated_read_config(): ?array
+{
+    if (($_SERVER['HTTP_HOST'] ?? '') !== SHARITY_NGO_PREVIEW_ISOLATED_HOST || !is_ssl()) {
+        return null;
+    }
+    $config = sharity_ngo_preview_config();
+    return ($config['database'] ?? null) === SHARITY_NGO_PREVIEW_ISOLATED_DB ? $config : null;
+}
+
+function sharity_ngo_preview_rest_gate($result, $server, WP_REST_Request $request)
+{
+    if (!sharity_ngo_preview_isolated_request()) {
+        return $result;
+    }
+    $method = $request->get_method();
+    if (sharity_ngo_preview_isolated_read_config() === null || ($_SERVER['REQUEST_METHOD'] ?? '') !== $method) {
+        return sharity_ngo_preview_error(404);
+    }
+    $route = $request->get_route();
+    $handoff = '/sharity/v1' . SHARITY_NGO_PREVIEW_ROUTE;
+    if ($method === 'GET' && ($route === $handoff . 'prepare'
+        || preg_match('~\A/sharity/v1/ngo-admin/advice(?:/[1-9][0-9]*/cases(?:/[a-f0-9]{32})?)?\z~', $route) === 1)) {
+        return $result;
+    }
+    if ($method === 'POST' && in_array($route, [$handoff . 'start', $handoff . 'exchange'], true)) {
+        return $result;
+    }
+    return sharity_ngo_preview_error(404);
+}
+
+add_filter('rest_pre_dispatch', 'sharity_ngo_preview_rest_gate', 0, 3);
 
 function sharity_ngo_preview_response($body, int $status): WP_REST_Response
 {
