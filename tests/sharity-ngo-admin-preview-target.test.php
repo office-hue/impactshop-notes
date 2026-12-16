@@ -44,13 +44,18 @@ $ownerReads = 0;
 
 function get_option(string $name, mixed $default = null): mixed { return $GLOBALS['options'][$name] ?? $default; }
 function wp_get_environment_type(): string { return $GLOBALS['environment']; }
+function is_ssl(): bool { return true; }
 function add_action(...$ignored): void {}
 function add_filter(...$ignored): void {}
 function esc_attr(string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
 
 class WP_REST_Request
 {
-    public function __construct(private array $fields, private string $origin = '') {}
+    public function __construct(
+        private array $fields, private string $origin = '', private string $method = 'GET', private string $route = ''
+    ) {}
+    public function get_method(): string { return $this->method; }
+    public function get_route(): string { return $this->route; }
     public function get_query_params(): array { return $this->fields; }
     public function get_body_params(): array { return $this->fields; }
     public function get_header(string $name): string { return $name === 'origin' ? $this->origin : ''; }
@@ -81,6 +86,36 @@ function check_preview_target(bool $result, string $label): void
 }
 
 require __DIR__ . '/../wp-content/mu-plugins/sharity-ngo-admin-preview.php';
+
+$_SERVER['HTTP_HOST'] = 'ngo-preview.sharity.hu';
+$base = '/sharity/v1/ngo-admin/advice';
+$handoff = '/sharity/v1/ngo-admin/preview-handoff/';
+$checkRoute = static function (string $httpMethod, string $method, string $route, bool $allowed): void {
+    $_SERVER['REQUEST_METHOD'] = $httpMethod;
+    $result = sharity_ngo_preview_rest_gate(null, null, new WP_REST_Request([], '', $method, $route));
+    check_preview_target($allowed ? $result === null : $result instanceof WP_REST_Response && $result->status === 404,
+        "Unexpected REST gate result for {$httpMethod} {$method} {$route}");
+};
+if ($case === 'isolated') {
+    foreach ([$base, $base . '/1/cases', $base . '/1/cases/' . str_repeat('a', 32), $handoff . 'prepare'] as $route) {
+        $checkRoute('GET', 'GET', $route, true);
+    }
+    foreach ([$handoff . 'start', $handoff . 'exchange'] as $route) {
+        $checkRoute('POST', 'POST', $route, true);
+    }
+    $checkRoute('POST', 'POST', $base . '/1/cases', false);
+    $checkRoute('POST', 'GET', $base . '/1/cases', false);
+    $checkRoute('GET', 'GET', $base . '/1/cases/' . str_repeat('a', 32) . '/files/1', false);
+    $checkRoute('GET', 'GET', '/wp/v2/users', false);
+    $_SERVER['HTTP_HOST'] = 'other.example';
+    $checkRoute('GET', 'GET', $base, false);
+} else {
+    $checkRoute('GET', 'GET', $base, false);
+    if ($case === 'legacy') {
+        $_SERVER['HTTP_HOST'] = 'app.sharity.hu';
+        $checkRoute('POST', 'POST', $base . '/1/cases', true);
+    }
+}
 
 if ($wordpressOrigin === null) {
     check_preview_target(sharity_ngo_preview_config() === null, 'Invalid target was accepted.');
