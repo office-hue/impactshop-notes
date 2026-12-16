@@ -178,6 +178,22 @@ function dognet_snapshot($event) {
 }
 $pending=impactshop_dognet_points_event($row,'26081');
 check($pending['kind']==='pending' && $pending['original_purchase_at']==='2026-10-28 08:00:00','Pending persists post-cutover SAT1 lower bound');
+$lastClickRow = $row;
+$lastClickRow['last_click_data1'] = $token;
+foreach ([null, ''] as $emptyData1) {
+    $lastClickRow['data1'] = $emptyData1;
+    check(impactshop_dognet_points_event($lastClickRow, '26081') === $pending, 'Last click preserves the same pending event');
+}
+unset($lastClickRow['data1']);
+check(impactshop_dognet_points_event($lastClickRow, '26081') === $pending, 'Missing data1 uses the last-click SAT1');
+$lastClickRow['data1'] = $token;
+$lastClickRow['last_click_data1'] = 'sat1_' . str_repeat('b', 43);
+check(impactshop_dognet_points_event($lastClickRow, '26081') === $pending, 'Nonempty data1 keeps priority');
+$lastClickRow['data1'] = 'malformed';
+check(impactshop_dognet_points_event($lastClickRow, '26081')['provider_token'] === '', 'Malformed primary value fails closed');
+$lastClickRow['data1'] = null;
+$lastClickRow['last_click_data1'] = 'malformed';
+check(impactshop_dognet_points_event($lastClickRow, '26081')['kind'] === 'adjustment', 'Malformed fallback cannot attribute a sale');
 $changed=$row;$changed['commission']='12';$changed['total_cost']='120';
 check(impactshop_dognet_points_event($changed,'26081')===$pending,'Provisional pending economics never cause conflict');
 dognet_snapshot($pending); $GLOBALS['correlation']=null;

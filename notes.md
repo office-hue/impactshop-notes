@@ -1,3 +1,7 @@
+## 2026-12-16 — Dognet last-click pont-hozzárendelés
+
+A célzott adapterpróba és a független forrásreview sikeres. A Payment 44 izolált SQL-ellenőrzése igazolja az egyszeri jóváírást és a korábbi kézi státusz megőrzését. [Kiadási és visszaállítási rekord](docs/protected-change-records/2026-12-16-dognet-regio-last-click.md).
+
 ## 2026-12-15 — Kereskedői ajánlatok aláírt lejárata
 
 Az ajánlati olvasó az aláírt partnerjegyzék és a felülvizsgálat közül a korábbi lejáratot érvényesíti. Az opció előzetes szűkítése a korábbi olvasón is biztosítja a határt. [Kiadási sorrend és célteszt](docs/sharity-merchant-offers.md).
