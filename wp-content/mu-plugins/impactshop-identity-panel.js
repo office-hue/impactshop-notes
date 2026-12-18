@@ -1531,12 +1531,16 @@
       saveForm.addEventListener("submit", handleSavePassword);
     }
 
+    const restoreForm = root.querySelector("[data-role=restore-form]");
     const restorePseudo = root.querySelector("[data-role=restore-pseudo]");
     const restoreRecovery = root.querySelector("[data-role=restore-recovery]");
     const restoreSubmit = root.querySelector("[data-role=restore-submit]");
     const restoreStatus = root.querySelector("[data-role=restore-status]");
     if (restoreSubmit) {
-      restoreSubmit.addEventListener("click", async function(){
+      let restoreCompleted = false;
+      const handleRestore = async function(event){
+        event.preventDefault();
+        if (restoreSubmit.disabled || restoreCompleted) return;
         const pseudo = (restorePseudo && restorePseudo.value || "").trim().toLowerCase();
         const recoveryRaw = (restoreRecovery && restoreRecovery.value || "").trim();
         const recovery = normalizeRecovery(recoveryRaw);
@@ -1569,6 +1573,7 @@
             if (restoreStatus) restoreStatus.textContent = message;
             return;
           }
+          restoreCompleted = true;
           invalidateProfileCache();
           setStatus("Belépés sikeres.");
           if (restoreStatus) restoreStatus.textContent = "Belépés sikeres.";
@@ -1596,10 +1601,18 @@
           setStatus("Belépési hiba.", true);
           if (restoreStatus) restoreStatus.textContent = "Belépési hiba.";
         } finally {
-          restoreSubmit.disabled = false;
+          if (!restoreCompleted) restoreSubmit.disabled = false;
           restoreSubmit.textContent = originalLabel;
         }
-      });
+      };
+      if (restoreForm) {
+        restoreForm.addEventListener("submit", handleRestore);
+        // The markup stays disabled until the nonce-bearing handler is bound.
+        restoreSubmit.disabled = false;
+      } else {
+        // During release, the new script can still serve the old cached markup.
+        restoreSubmit.addEventListener("click", handleRestore);
+      }
     }
 
     // Older cached markup may still have the paused controls.

@@ -9036,3 +9036,7 @@ Egy új első fél REST-olvasó a gazda által jóváhagyott verziózott pillana
 ## 2026-12-16 — Civil Admin #352 szintetikus olvasó
 
 Az elkülönített Preview saját hatókör, lista és ügyoldal GET-jét a meglévő tulajdonosi szűrés szolgálja ki. A közvetlen Preview REST-kapu az üzleti POST-ot, a fájlutakat és a ki nem jelölt adatútvonalakat zárja, a saját munkamenet-átadás működik. Lokális MySQL A/B, intake, handoff és képviseleti próbák sikeresek. A páros Web/WordPress telepítés és a kézi próba külön következik. [Zárt előkép és visszaállítás](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md)
+
+## 2026-12-18 — Profil jelszókezelős belépőűrlap
+
+A `/profil/` teljes shortcode belépőmezőit a külön Mentés űrlap mellől saját POST-űrlapba rendezzük. A kompakt widget, az eredeti REST hitelesítés, kódmentés, nonce, session, pont és visszatérési szabály nem változik. Fő kockázat: régi HTML/JS keveredése és dupla beküldés. [Ellenőrzési és visszaállítási terv](docs/protected-change-records/2026-12-18-profile-autofill.md).

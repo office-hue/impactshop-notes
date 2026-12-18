@@ -57,7 +57,7 @@ test('code-save: real HTTP POST/303 chain reaches JYSK without forwarding creden
   } finally {await context.close();await Promise.all([new Promise(r=>server.close(r)),new Promise(r=>target.close(r))]);}
  } } finally {await localBrowser.close();}
 });
-async function fixture(language, {legacy = '', core = false, noBar = false, onPost, apiData = {}, beforeLoad, profileData = {}, contract = "2", onProfile, compact = false, initialUrl, pointsData = {points_total:1234,level:{current:'basic'},benefits:{donation_multiplier:1.25,vote_weight_ad:7,discount_percent:12}}, vacationData = {active:false,remaining_activations:2}, viewport = {width:375,height:850}} = {}) {
+async function fixture(language, {legacy = '', legacyRestore = false, core = false, noBar = false, onPost, apiData = {}, beforeLoad, profileData = {}, contract = "2", onProfile, compact = false, initialUrl, pointsData = {points_total:1234,level:{current:'basic'},benefits:{donation_multiplier:1.25,vote_weight_ad:7,discount_percent:12}}, vacationData = {active:false,remaining_activations:2}, viewport = {width:375,height:850}} = {}) {
  const context = await browser.newContext({viewport,serviceWorkers:'block'});
  if (beforeLoad) await context.addInitScript(beforeLoad);
  const page = await context.newPage(); const errors = [], escaped = [], posts = [], navigations = [], navigationRequests = [], apiRequests = [];
@@ -71,6 +71,9 @@ async function fixture(language, {legacy = '', core = false, noBar = false, onPo
    navigationRequests.push({url:request.url(),method:request.method(),body:request.postData()});
    if (url.pathname !== '/profil/' || url.searchParams.has('impactshop_profile_return_complete')) { navigations.push(request.url()); return route.fulfill({contentType:'text/html',body:'Mock destination'}); }
    let body = execFileSync('php',[resolve(root,'tests/fixtures/impactshop-profile-copy-render.php'),request.url()],{encoding:'utf8',env:{...process.env,PROFILE_COPY_COMPACT:compact?'1':'0'}});
+   if (legacyRestore) body = body.replace(/<form\b[^>]*data-role="restore-form"[^>]*>(.*?)<\/form>/s, (_match, contents) =>
+    '<div class="impactshop-identity-restore" id="impactshop-signin" tabindex="-1">'+
+    contents.replace('type="submit" data-role="restore-submit" disabled','type="button" data-role="restore-submit"')+'</div>');
    if (noBar) body = body.slice(0,body.indexOf('<nav class="sharity-action-bar"'));
    return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html lang="hu"><body>${body}
     <script>window.impactshopIdentityPanel={restNonce:'fixture',codeSaveContract:${JSON.stringify(contract)}};</script>
@@ -417,7 +420,13 @@ test('restore validates locally, preserves credentials and resets labels across 
   await language(page,'fr');assert.equal(await page.locator('[data-role=restore-submit]').textContent(),'Connexion…');
   assert.deepEqual(f.posts,[{path:'/wp-json/impact/v1/identity/restore',body:{pseudo_id:'abcdef123456',recovery_code:'ABCD1234EFGH'}}]);
   held.release(outcome==='network'?{abort:true}:outcome==='rejected'?{status:403,body:{message:'Belépés — server detail <x>'}}:{body:{}});
-  await page.waitForFunction(()=>!document.querySelector('[data-role=restore-submit]').disabled);await settle(page);
+  if(outcome==='success') {
+   await page.waitForFunction(()=>document.querySelector('[data-role=restore-status]').textContent==='Connexion réussie. Retour en cours…');
+   assert.equal(await page.locator('[data-role=restore-submit]').isDisabled(),true);
+  } else {
+   await page.waitForFunction(()=>!document.querySelector('[data-role=restore-submit]').disabled);
+  }
+  await settle(page);
   assert.equal(await page.locator('[data-role=restore-submit]').textContent(),'Se connecter');
   if(outcome==='success') {
    assert.equal(await page.locator('[data-role=restore-status]').textContent(),'Connexion réussie. Retour en cours…');
@@ -428,6 +437,55 @@ test('restore validates locally, preserves credentials and resets labels across 
   }
   assert.equal(f.posts.length,1);await finish(f);
  }
+});
+test('restore has its own POST form and submits current autofilled values once via click or Enter',async()=>{
+ for(const [trigger,state] of [['click','binding_pending'],['Enter','unavailable']]) {
+  const held=heldPost();
+  const f=await fixture('hu',{core:true,profileData:{identity_state:state},onPost:held.handler});
+  const {page}=f;
+  const form=page.locator('form[data-role=restore-form]');
+  const button=form.locator('button[type=submit]');
+  const password=form.locator('input[autocomplete=current-password]');
+  assert.equal(await form.getAttribute('method'),'post');
+  assert.equal(await form.getAttribute('action'),'https://app.sharity.hu/wp-json/impact/v1/identity/restore');
+  assert.equal(await form.getByLabel('Azonosító',{exact:true}).getAttribute('autocomplete'),'username');
+  assert.equal(await form.getByLabel('Belépési kód',{exact:true}).getAttribute('type'),'password');
+  await form.evaluate(el=>{
+   document.querySelector('[data-role=save-password]').value='SAVEONLYTEST';
+   el.querySelector('[autocomplete=username]').value=' ABCDEF123456 ';
+   el.querySelector('[autocomplete=current-password]').value='ABCD-1234-EFGH';
+  });
+  if(trigger==='click')await button.click();else await password.press('Enter');
+  await held.pending;
+  await form.evaluate(el=>el.requestSubmit());
+  assert.equal(await button.isDisabled(),true);
+  held.release({status:403,body:{message:'Fixture rejected credentials'}});
+  await page.waitForFunction(()=>!document.querySelector('[data-role=restore-submit]').disabled);
+  assert.deepEqual(f.posts,[{path:'/wp-json/impact/v1/identity/restore',body:{pseudo_id:'abcdef123456',recovery_code:'ABCD-1234-EFGH'}}]);
+  assert.equal(await page.locator('[data-role=save-password]').inputValue(),'SAVEONLYTEST');
+  assert.equal(f.navigationRequests.length,1);
+  await finish(f);
+ }
+ const unbound=await fixture('hu');
+ const password=unbound.page.locator('[data-role=restore-recovery]');
+ await unbound.page.locator('[data-role=restore-pseudo]').fill('abcdef123456');
+ await password.fill('ABCD1234EFGH');
+ assert.equal(await unbound.page.locator('[data-role=restore-submit]').isDisabled(),true);
+ await password.press('Enter');await settle(unbound.page);
+ assert.equal(unbound.navigationRequests.length,1,'no native POST or GET before the current script binds');
+ assert.deepEqual(unbound.posts,[]);await finish(unbound);
+});
+test('restore new script accepts the old cached button markup once',async()=>{
+ const f=await fixture('hu',{core:true,legacyRestore:true,onPost:route=>route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({message:'Fixture rejected credentials'})})});
+ const {page}=f;
+ assert.equal(await page.locator('form[data-role=restore-form]').count(),0);
+ await page.locator('[data-role=restore-pseudo]').fill('abcdef123456');
+ await page.locator('[data-role=restore-recovery]').fill('ABCD1234EFGH');
+ await page.locator('[data-role=restore-submit]').click();
+ await page.waitForFunction(()=>document.querySelector('[data-role=restore-status]').textContent==='Fixture rejected credentials');
+ assert.equal(f.posts.length,1);
+ assert.equal(f.navigationRequests.length,1);
+ await finish(f);
 });
 test('code reveal uses one same-window navigation; failed requests restore current language',async()=>{
  for(const outcome of ['success','rejected','network']) {
