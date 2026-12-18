@@ -1,3 +1,7 @@
+## 2026-12-18 — Profil jelszókezelős belépőűrlap
+
+A helyi forrásjelölt külön POST-űrlapba teszi a meglévő fiók belépőmezőit, a jelenlegi nonce-os REST műveletet megőrzi. Az eredeti Mentés külön marad. Sem staging, sem éles elfogadás nem történt. [Célteszt és rollback](docs/protected-change-records/2026-12-18-profile-autofill.md).
+
 ## 2026-12-16 — Dognet last-click pont-hozzárendelés
 
 A védett Dognet-adapter forrásjelöltje kezeli az üres elsődleges attribúciós mezőt. Az éles telepítés és a pontpoll/cursor visszaolvasása függő. A kézi REGIO-tétel újrafeldolgozásához külön felhatalmazás kell. [Kiadási előkép](docs/protected-change-records/2026-12-16-dognet-regio-last-click.md).
