@@ -208,5 +208,80 @@ check_offer($response->status === 200 && $response->body['status'] === 'availabl
 check_offer($response->headers === ['Cache-Control' => 'private, no-store'], 'available also no-store');
 check_offer($GLOBALS['optionReads'] === ['sharity_shopping_merchant_offers_snapshot_v1'], 'active request reads one option');
 
+$editorial = [
+    'offerId' => '19150', 'sourceKind' => 'editorial', 'publicationAllowed' => true,
+    'merchant' => 'MaiUtazás', 'kind' => 'sale', 'code' => null,
+    'sourceUrl' => 'https://www.maiutazas.hu/ajanlat/videki-kikapcsolodas-az-orseg-labanal-7',
+    'benefitText' => 'Szintetikus kedvezmény',
+    'conditionsText' => 'Szintetikus beváltási időszak és felárak.',
+    'observedAt' => $stamp($now), 'validUntil' => $stamp($now + 300),
+];
+$publicProject = 'sharity_shopping_merchant_offers_public_projection';
+$expiredAffiliate = array_replace($plain, ['authorityExpiresAt' => $stamp($now)]);
+foreach ([$plain, array_replace($plain, ['offers' => []]), $expiredAffiliate] as $affiliate) {
+    $snapshot = $affiliate + ['editorialOffer' => $editorial];
+    check_offer($publicProject($snapshot, $now) === $project($affiliate, $now) + ['editorialOffer' => $editorial],
+        'editorial offer keeps every affiliate status and field intact');
+}
+foreach ([
+    ['offerId' => '19151'], ['sourceKind' => 'affiliate'], ['publicationAllowed' => false],
+    ['merchant' => 'Másik kereskedő'], ['kind' => 'coupon'], ['code' => 'SAMPLE'],
+    ['sourceUrl' => $editorial['sourceUrl'] . '?partner=1'], ['sourceUrl' => 'https://example.test/akcio'],
+    ['conditionsText' => '<i>feltétel</i>'], ['conditionsText' => ' '],
+    ['observedAt' => $stamp($now + 1)], ['validUntil' => $stamp($now)],
+    ['validUntil' => '2030-01-03T12:05:00'], ['endsAt' => $stamp($now + 500)],
+    ['donationEstimate' => '100'],
+] as $change) {
+    check_offer($publicProject($plain + ['editorialOffer' => array_replace($editorial, $change)], $now)
+        === $project($plain, $now), 'invalid editorial isolated from affiliate');
+}
+$snapshot = $expiredAffiliate + ['editorialOffer' => $editorial];
+check_offer(isset($publicProject($snapshot, $now + 299)['editorialOffer']), 'editorial present before technical expiry');
+check_offer($publicProject($snapshot, $now + 300) === $unavailable, 'editorial expires exactly at technical expiry');
+
+$GLOBALS['optionReads'] = [];
+$GLOBALS['snapshot'] = $expiredAffiliate + ['editorialOffer' => array_replace($editorial, [
+    'observedAt' => $stamp($actual - 1), 'validUntil' => $stamp($actual + 60),
+])];
+$response = $route['callback']();
+check_offer($response->status === 200 && $response->headers === ['Cache-Control' => 'private, no-store']
+    && $response->body === $unavailable + ['editorialOffer' => $GLOBALS['snapshot']['editorialOffer']],
+    'anonymous GET returns exact editorial wire alongside unavailable affiliate');
+check_offer($GLOBALS['optionReads'] === ['sharity_shopping_merchant_offers_snapshot_v1'], 'combined GET reads one option');
+
+require __DIR__ . '/../scripts/sharity-shopping-merchant-offers-option.php';
+$input = $plain + ['futureKey' => ['a' => 'érték']];
+$updatedAffiliate = array_replace($plain, ['validUntil' => $stamp($now + 600)]);
+$target = 'localhost:3306/synthetic';
+$table = 'wp_options';
+$row = static fn(array $option): array => ['option_id' => 17, 'option_value' => serialize($option)];
+foreach (['editorial', 'affiliate'] as $first) {
+    $second = $first === 'editorial' ? 'affiliate' : 'editorial';
+    $inputFor = ['editorial' => $editorial, 'affiliate' => $updatedAffiliate];
+    [$firstPlan, $firstValue] = sharity_merchant_offers_option_plan($row($input), $target, $table, $first, $inputFor[$first], $now);
+    [$oldSecondPlan] = sharity_merchant_offers_option_plan($row($input), $target, $table, $second, $inputFor[$second], $now);
+    $fresh = unserialize($firstValue, ['allowed_classes' => false]);
+    $replans = false;
+    try {
+        sharity_merchant_offers_option_plan($row($fresh), $target, $table, $second, $inputFor[$second], $now, $oldSecondPlan['planSha256']);
+    } catch (RuntimeException $error) {
+        $replans = $error->getMessage() === 'option_plan_drift';
+    }
+    check_offer($replans, 'second writer must replan on the updated complete option');
+    [$freshPlan, $secondValue] = sharity_merchant_offers_option_plan($row($fresh), $target, $table, $second, $inputFor[$second], $now);
+    [$same, $confirmed] = sharity_merchant_offers_option_plan($row($fresh), $target, $table, $second, $inputFor[$second], $now, $freshPlan['planSha256']);
+    check_offer($same === $freshPlan && $confirmed === $secondValue
+        && unserialize($secondValue, ['allowed_classes' => false]) === $updatedAffiliate + [
+            'futureKey' => $input['futureKey'], 'editorialOffer' => $editorial,
+        ], 'both writers preserve the other slice and unknown preimage fields');
+}
+$retired = sharity_merchant_offers_option_compose($input + ['editorialOffer' => $editorial], 'editorial', null, $now);
+check_offer($retired === $input, 'retire only removes editorial');
+try {
+    sharity_merchant_offers_option_compose($input, 'affiliate', $plain + ['editorialOffer' => $editorial], $now);
+    throw new LogicException('affiliate must not write editorial');
+} catch (RuntimeException $error) {
+    check_offer($error->getMessage() === 'invalid_affiliate_snapshot', 'affiliate writer rejects editorial key');
+}
 
 echo $GLOBALS['checks'] . " merchant-offers checks passed\n";

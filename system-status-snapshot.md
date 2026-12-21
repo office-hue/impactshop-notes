@@ -1,3 +1,7 @@
+## 2026-12-21 — MaiUtazás #19150 szerkesztett ajánlat
+
+Helyi forrásjelölt készült a meglévő WordPress ajánlati GET-hez. A szerkesztett ajánlat külön érvényességgel jelenhet meg, az affiliate válasz megmarad. Helyben FPM/LSAPI vagy natív adatbázis-írás nem futott. [Olvasási és opcióírási szerződés](docs/sharity-merchant-offers.md#szerkesztett-maiutazás-ajánlat).
+
 ## 2026-12-21 — Vendég Shopping NGO-lista
 
 A nyilvános válasz örökölt idézőjelpárját javító forrásjelölt 247 rekordos célzott helyi próbája elkészült. A védett stage tényleges Web-SAPI-próbája, a BFF belépésből visszatérő ága és az éles elfogadás függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-shopping-selectable-ngos.md).

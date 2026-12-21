@@ -22,6 +22,16 @@ A javítás éles telepítése előtt az operátor `0600` mentésben rögzíti a
 
 A helyi célteszt a PHPUnit nélküli `php tests/sharity-shopping-merchant-offers.test.php` paranccsal fut. Valódi kereskedői ajánlatot a forráscsomag nem tartalmaz.
 
+## Szerkesztett MaiUtazás-ajánlat
+
+Ugyanaz a GET egy opcionális `editorialOffer` objektumot is visszaad, ha a #19150 ajánlat megfigyelése még érvényes. A régi öt mező továbbra is az affiliate pillanatképet írja le. Az affiliate lista saját lejárata a szerkesztett rekord érvényességétől független.
+
+A megengedett mezők `offerId` (`"19150"`), `sourceKind` (`"editorial"`), `publicationAllowed` (`true`), `merchant` (`"MaiUtazás"`), `kind` (`"sale"`), `code` (`null`), `sourceUrl` (a pontos közvetlen nyilvános ajánlati oldal), `benefitText`, `conditionsText`, `observedAt` és `validUntil`. A két időpont UTC egész másodperc. Az `observedAt` a közvetlen kereskedői ellenőrzés ideje. A `validUntil` a jóváhagyott újraellenőrzési határ, amelynek másodpercében az ajánlat eltűnik. A Web az ismeretlen értékesítési kezdetet és véget `null` értékkel vetíti. A beváltási időszak, ár és felár a kereskedővel egyező feltételszöveg része. A kiadási bemenethez friss ellenőrzési nyugta és konkrét technikai lejárat kell.
+
+Mindkét adatfrissítés ugyanazon meglévő opciósor ellenőrzött cseréjét használja. Az operátor a dedikált, védett adatbázis-környezettel futtatja a `scripts/sharity-shopping-merchant-offers-option.php` eszközt. A `plan <affiliate|editorial> <bemenet.json>` olvas és tervlenyomatot ad. Az `apply <affiliate|editorial> <bemenet.json> <planSha256> <új-privát-mentés>` friss előképből újraszámol, rögzíti az eredeti opcióértéket 0600 móddal, egy feltételes cserét végez és visszaolvassa. Affiliate bemenetként az eredeti hét snapshotmező kell. Szerkesztői bemenetként a fenti objektum vagy visszavonáshoz JSON `null` kell. Mindkét ág megőrzi a másik adatát. Ütközésnél új előkép és terv kell. Bizonytalan írásnál új kapcsolatos natív visszaolvasás kell bármely további művelet előtt.
+
+A környezeti változók `SHARITY_OFFERS_DB_HOST`, `SHARITY_OFFERS_DB_PORT`, `SHARITY_OFFERS_DB_NAME`, `SHARITY_OFFERS_DB_PREFIX`, `SHARITY_OFFERS_DB_USER` és `SHARITY_OFFERS_DB_PASSWORD`. A kiadás előtt a cél WordPress-példány és a meglévő `autoload=off` opciósor azonosságát az operátor igazolja. A fájlkiadás után az első adatkiadás előtt az anonim GET-en el kell fogadni az előd affiliate státuszát. Az új adatkiadás után külön ellenőrzendő az aktuális ajánlat, a feltételszöveg, a közvetlen link és a lejáratkori eltűnés a két chatben. A visszavonás az editorial mező célzott eltávolítása vagy a saját, igazolt utólenyomatról a mentett előkép visszaállítása. Ha közben a másik adatblokkot frissítették, annak aktuális értékét meg kell őrizni.
+
 ## Érintett fájl, smoke és rollback
 
 A `docs/bastion-guard-status.md` változása az új, egyfájlos kiadás dokumentációja. A runtime csak a nyilvános ajánlati GET választ érinti. A kézi ellenőrzés a jóváhagyott staging snapshotnál a megfelelő kereskedő, a lejáratkori eltűnés és a tiszta üzleti forráscím megjelenését nézi. Kiürített vagy lejárt snapshotnál az ajánlati területnek el kell tűnnie. Az ellenőrzéshez elegendő a forráscím előnézete, kattintás nélkül.
