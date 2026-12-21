@@ -23,6 +23,11 @@ MODULES = (
     "advice-mini.php",
     "profile.php",
     "profile-publication.php",
+    "report-evidence.php",
+    "report-indicators.php",
+    "report-review.php",
+    "report-store.php",
+    "report-routes.php",
 )
 HEADER = b"""<?php
 /**
