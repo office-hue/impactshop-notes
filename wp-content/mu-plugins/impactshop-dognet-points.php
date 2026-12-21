@@ -44,6 +44,42 @@ function impactshop_dognet_points_snapshot(string $channel, string $purchase): ?
     return is_array($event) ? $event : null;
 }
 
+/** Only the verified NGO issuer records both numeric campaign and original channel. */
+function impactshop_dognet_points_verified_intent_matches(
+    array $correlation,
+    string $token,
+    string $campaign,
+    string $channel
+): bool {
+    if (($correlation['provider_key'] ?? '') !== 'dognet'
+        || ($correlation['provider_program_ref'] ?? '') !== 'dognet:' . $campaign
+        || ($correlation['partner_key'] ?? '') === ''
+        || !preg_match('/^[1-9][0-9]{0,9}$/D', (string) ($correlation['ngo_ref'] ?? ''))
+        || !preg_match('/^hmac-sha256:[a-f0-9]{64}$/D', (string) ($correlation['subject_ref'] ?? ''))
+        || !preg_match('/^act1_[a-f0-9]{32}$/D', (string) ($correlation['activation_id'] ?? ''))
+        || !function_exists('impactshop_sharity_affiliate_table')) {
+        return false;
+    }
+
+    global $wpdb;
+    $table = impactshop_sharity_affiliate_table();
+    $scope = $wpdb->get_var($wpdb->prepare(
+        "SELECT provider_scope_ref FROM {$table}
+         WHERE activation_id = %s AND provider_token_hash = %s AND status = 'redirected'
+           AND delete_after > %s AND CAST(source_placement AS BINARY) = %s
+           AND CAST(authority_snapshot_ref AS BINARY) = %s",
+        $correlation['activation_id'],
+        hash('sha256', $token),
+        gmdate('Y-m-d H:i:s'),
+        'dognet-verified-ngo-v1',
+        'dognet-verified-ngo-v1'
+    ));
+    if ($wpdb->last_error !== '') {
+        throw new RuntimeException('dognet_intent_scope_unavailable');
+    }
+    return $scope === $channel;
+}
+
 /** Authenticated sale authority is separate from SAT1 identity/cutover evidence. */
 function impactshop_dognet_points_event(array $row, string $channel, ?array &$fx_days = null): array
 {
@@ -114,6 +150,10 @@ function impactshop_dognet_points_event(array $row, string $channel, ?array &$fx
         if (!$basis || ($basis['raw'] ?? '') !== $id || ($basis['campaign'] ?? '') !== $campaign
             || ($snapshot['token_digest'] ?? hash('sha256', (string) ($snapshot['provider_token'] ?? ''))) !== hash('sha256', $token)) {
             $event['manual_reason'] = 'dognet_binding_changed'; return $event;
+        }
+    } elseif (($correlation['source_placement'] ?? '') === 'dognet-verified-ngo-v1') {
+        if (!impactshop_dognet_points_verified_intent_matches($correlation, $token, $campaign, $channel)) {
+            $event['manual_reason'] = 'dognet_verified_intent_mismatch'; return $event;
         }
     } else {
         $matched = false;
@@ -186,8 +226,9 @@ function impactshop_dognet_points_raw_payload_ref(array $row): string
 /** Keep an exact manual raw-P replay out of capture when only last-click attribution changed. */
 function impactshop_dognet_points_is_manual_pending_replay(array $row, array $event): bool
 {
-    $unsupportedSale = $event['kind'] === 'adjustment' && $event['manual_reason'] === 'dognet_sale_unverified';
-    if ($event['revision'] !== 'P' || ($event['kind'] !== 'pending' && !$unsupportedSale)
+    $unverifiedPending = $event['kind'] === 'adjustment'
+        && in_array($event['manual_reason'], ['dognet_sale_unverified', 'dognet_verified_intent_mismatch'], true);
+    if ($event['revision'] !== 'P' || ($event['kind'] !== 'pending' && !$unverifiedPending)
         || ($row['data1'] ?? '') !== '' || $event['provider_token'] === '') {
         return false;
     }

@@ -9068,3 +9068,7 @@ A `/profil/` teljes shortcode belépőmezőit a külön Mentés űrlap mellől s
 ## 2026-12-21 — MaiUtazás #19150
 
 Helyi WordPress-forrásjelölt a közös Shopping GET szerkesztett ajánlatára. A két frissítési ág megőrzi egymás adatait, az elkészült helyi PHP-próba szintetikus. A publikációhoz tényleges megfigyelési idő, jóváhagyott lejárat és külön kiadási sáv kell. [Ajánlati szerződés és visszaállítás](docs/sharity-merchant-offers.md#szerkesztett-maiutazás-ajánlat).
+
+## 2026-12-21 — Dognet partner-életciklus
+
+Külön Payment-ág az első jelentés vásárláskori kampánykötéséhez. Az eredeti kézi és jóváírt tételek védelméhez a meglévő ledger és ismétlésgát az irányadó. [Fájlkör és kiadási előkép](docs/protected-change-records/2026-12-21-dognet-historical-intent.md).

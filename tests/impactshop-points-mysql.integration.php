@@ -536,6 +536,44 @@ check(eventRow($newRegioId)['root_id'] === eventRow($oldRegioId)['root_id']
     && eventRow($newRegioId)['status'] === 'manual' && total() === $beforeRecovery,
     'Fallback leaves the already-manual settlement under review and cannot post points');
 
+// A new purchase first reported after departure keeps the durable civil and publisher scope.
+sql($wpdb, "ALTER TABLE impactshop_test_impactshop_affiliate_intents
+    ADD COLUMN provider_scope_ref VARCHAR(96) NULL, ADD COLUMN authority_snapshot_ref VARCHAR(160) NOT NULL DEFAULT ''");
+$options['impactshop_sharity_affiliate_binding_schema'] = '1';
+$historicalToken = 'sat1_' . str_repeat('H', 43);
+$historicalDigest = hash('sha256', $historicalToken);
+check($wpdb->insert('impactshop_test_impactshop_affiliate_intents', [
+    'activation_id'=>'act1_' . str_repeat('a',32), 'provider_token_hash'=>$historicalDigest,
+    'subject_ref'=>impactshop_sharity_affiliate_subject_ref($pseudo), 'provider_key'=>'dognet',
+    'partner_key'=>'departed-dognet-shop', 'provider_program_ref'=>'dognet:971', 'provider_scope_ref'=>'26081',
+    'ngo_ref'=>'17', 'authority_snapshot_ref'=>'dognet-verified-ngo-v1', 'source_placement'=>'dognet-verified-ngo-v1',
+    'status'=>'redirected', 'delete_after'=>'2030-01-01', 'redirected_at'=>'2026-10-28 08:00:00',
+]) === 1, 'Retained original Dognet intent inserted');
+$late = array_replace($dn, [
+    'campaign_id'=>'971','id'=>'799','order_id'=>'departed-first-approved','data1'=>$historicalToken,'rstatus'=>'A',
+]);
+$beforeLate = total();
+$firstLateEvent = impactshop_dognet_points_event($late, '26081');
+check($firstLateEvent['kind'] === 'award', 'First approved report can use real historical SQL scope after departure');
+$firstLateId = captured($firstLateEvent);
+$lateRoot = eventRow($firstLateId)['root_id'];
+$readReceipt = static fn() => $wpdb->get_var($wpdb->prepare(
+    'SELECT attribution_binding_json FROM impactshop_test_impactshop_point_settlements WHERE root_id=%s', $lateRoot
+));
+$lateReceipt = $readReceipt();
+$binding = json_decode($lateReceipt, true);
+check($binding['programRef']==='dognet:971' && $binding['scopeRef']==='26081'
+    && $binding['ngoRef']==='17' && $binding['tokenDigest']===$historicalDigest
+    && $binding['subjectDigest']===hash('sha256', impactshop_sharity_affiliate_subject_ref($pseudo)),
+    'Native purchase root retains the original campaign, channel, civil and owner');
+$r = $manager->apply_impactshop_event($firstLateId, $run);
+check($r['success'] && $r['actual_delta']===2000 && total()===$beforeLate+2000, 'First late approval applies once');
+sql($wpdb, "UPDATE impactshop_test_impactshop_affiliate_intents SET delete_after='2020-01-01' WHERE partner_key='departed-dognet-shop'");
+check(captured(impactshop_dognet_points_event($late,'26081'))===$firstLateId
+    && $manager->apply_impactshop_event($firstLateId,$run)['duplicate']
+    && total()===$beforeLate+2000 && $readReceipt()===$lateReceipt,
+    'Repeated late approval after intent expiry keeps the exact civil binding and adds zero points');
+
 // Full signed partner receiver -> durable capture -> real SQL settlement.
 // Only this disposable database enables the synthetic partner lane.
 class WP_Error {

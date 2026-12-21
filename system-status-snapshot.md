@@ -2636,3 +2636,7 @@ A nyilvános WordPress-olvasó és a célteszt helyi forrásjelölt. A staging, 
 ## 2026-12-16 — Civil Admin #352 csak olvasó Preview
 
 A forrásjelölt kizárólag az elkülönített Preview célon engedi a szintetikus A/B ügyolvasást, üzleti módosítás és mellékletelérés nélkül. Lokális MySQL és PHP célpróba sikeres. A zárt Preview bootstrap és a páros éles próba függőben van. [Elfogadási feltételek](docs/protected-change-records/2026-12-15-ngo-admin-separate-preview.md)
+
+## 2026-12-21 — Dognet későn érkező első jelentés
+
+A helyi Payment-forrásjelölt az ellenőrzött Dognet NGO-úton a vásárláskori kampányt és csatornát ellenőrzi. Az eredeti civilazonosítót a meglévő vásárlási kötés tárolja. A PHP adapterpróba sikeres. A natív adatbázispróba, a normál Shopping intent új producerformája és a WordPress kiadása függőben van. [Védett változás](docs/protected-change-records/2026-12-21-dognet-historical-intent.md).
