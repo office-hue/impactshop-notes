@@ -635,6 +635,14 @@ foreach ([
     'invalid ID' => [$firstNgo, array_replace($secondNgo, ['sharity_ngo_id' => '042'])],
     'invalid slug' => [$firstNgo, array_replace($secondNgo, ['slug' => 'Bad-Slug'])],
     'blank name' => [$firstNgo, array_replace($secondNgo, ['name' => ' '])],
+    'invalid UTF-8 name' => [$firstNgo, array_replace($secondNgo, ['name' => "Hibás\xFF név"])],
+    'unpaired C1 quote' => [$firstNgo, array_replace($secondNgo, ['name' => "\u{0084}Idézet Egylet"])],
+    'C1 quote pair in another position' => [$firstNgo, array_replace($secondNgo, ['name' => "A \u{0084}Példa\u{0094} Egylet"])],
+    'C1 quote pair without separator' => [$firstNgo, array_replace($secondNgo, ['name' => "\u{0084}Példa\u{0094}Egylet"])],
+    'another control inside the C1 quote pair' => [$firstNgo, array_replace($secondNgo, ['name' => "\u{0084}Példa\t Kör\u{0094} Egylet"])],
+    'other C1 control' => [$firstNgo, array_replace($secondNgo, ['name' => "Példa\u{0085} Egylet"])],
+    'format control' => [$firstNgo, array_replace($secondNgo, ['name' => "Példa\u{202E} Egylet"])],
+    'markup delimiter' => [$firstNgo, array_replace($secondNgo, ['name' => 'Példa < Egylet'])],
     'missing clock' => [$firstNgo, array_replace($secondNgo, ['source_epoch' => null])],
     'invalid clock' => [array_replace($firstNgo, ['source_epoch' => '0'])],
     'mixed clock' => [$firstNgo, array_replace($secondNgo, ['source_epoch' => 1700000001])],
@@ -645,6 +653,32 @@ foreach ([
     assert_true($result->get_status() === 503 && $result->get_data() === ['ok' => false, 'error' => 'catalog_unavailable']
         && $result->get_headers()['cache-control'] === 'private, no-store', $case . ' fails without a partial result');
 }
+$fixture = [];
+for ($id = 1; $id <= 246; $id++) {
+    $fixture[] = array_replace($firstNgo, [
+        'sharity_ngo_id' => (string) $id, 'slug' => 'synthetic-' . $id, 'name' => 'Árvíz Civil ' . $id,
+    ]);
+}
+$fixture[62]['name'] = "\u{0084}Élő Példa\u{0094} Egylet";
+$fixture[63]['name'] = '„Élő Példa” Kör';
+$fixture[] = array_replace($firstNgo, [
+    'sharity_ngo_id' => '2147482647', 'slug' => 'szekesfehervari-curling-egylet', 'name' => 'Székesfehérvári Curling Egylet',
+]);
+$wpdb->rows = $fixture;
+$wpdb->calls = [];
+$result = $selectableNgos();
+$expected = [];
+foreach ($fixture as $index => $ngo) {
+    $expected[] = [
+        'ngoId' => $ngo['sharity_ngo_id'], 'name' => $index === 62 ? '„Élő Példa” Egylet' : $ngo['name'],
+        'slug' => $ngo['slug'], 'active' => true, 'public' => true, 'selectable' => true,
+    ];
+}
+assert_true($result->get_status() === 200 && $result->get_headers()['cache-control'] === 'private, no-store'
+    && $result->get_data()['ngos'] === $expected && count($expected) === 247
+    && $wpdb->rows === $fixture && $impactshopTestOptions === $optionsBefore
+    && $wpdb->calls === [['prepare', $selectableNgoSql, 'vb2026'], ['select', $selectableNgoSql, ARRAY_A]],
+    'DTO repairs only the measured quote pair and preserves all 247 identities, source names and the single SELECT');
 $wpdb->rows = [$firstNgo];
 $wpdb->last_error = 'fixture storage error';
 assert_true($selectableNgos()->get_status() === 503, 'database error fails even when a row is returned');
