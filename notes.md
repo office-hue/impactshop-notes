@@ -1,3 +1,7 @@
+## 2026-12-21 — #2524 privát beszámoló forrás-Draft
+
+A privát piszkozat, módosítás és beküldés az aktív Civil Admin képviselethez és munkamenethez kötött. Szintetikus A és B a saját ügyét érte el. A keresztirányú, visszavont és önálló WP-admin hozzáférés zárva maradt. A 21/21 natív ellenőrzés és az egyfájlos Bástya-rollback sikerült. A rendezett DB-adat egyezik, a sémaeltérés vizsgálata függőben van. A #369 runtime a Draftban változatlan. [Bástya-bizonyíték](docs/bastion-guard-status.md).
+
 ## 2026-12-21 — Vendég Shopping NGO-lista
 
 A vendég Shopping választó forrása a WordPress kanonikus jogosultságait egyetlen SELECT-ből adja. A nyilvános válasz nézeti neve célzottan helyreállítja az igazolt örökölt idézőjelpárt. A tárolt törzsnév és a fiókos aktiválás változatlan. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-shopping-selectable-ngos.md).

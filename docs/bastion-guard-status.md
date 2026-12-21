@@ -1,3 +1,17 @@
+## 2026-12-21 — Civil Admin privát beszámoló W0
+
+Érintett védett dokumentum a `docs/bastion-guard-status.md`. A bejegyzés a forrás-Draft ellenőrzési nyugtája.
+
+A #2524 öt új forrásmodulja a meglévő összeállítóval kerül az egyetlen telepíthető \`wp-content/mu-plugins/sharity-ngo-admin.php\` fájlba. A fájl korábbi staging SHA-256 lenyomata \`94b62744922baffa27fd71e5b03f362d7189c4c5c5aa92d8d5234b936b251354\`, a jelölté \`f625ba4f269603b641c34eeafc51362e9068fcd9cb6956f3f366f275b78d9d99\`. A meglévő egyfájlos Bástya-eljárást használtuk az elkülönített próbán. A #369 Payment-fájl \`d668a2ea8fbc8eb6805e453bc028fc265011b5191baba4e1b15efee7bf851ef2\` lenyomata egyezett.
+
+### Smoke
+
+A natív szintetikus A/B próba saját hozzáférésre 200-at, idegen beszámolóra 404-et, visszavont munkamenetre és önálló WordPress-adminra 401-et adott. Az eredeti képviseleti ellenőrzés idegen szervezetnél 403-at adott. A W0-műveletek 21/21 ellenőrzése sikerült, a külön adatbázis-kapcsolat a 3. verziójú beküldött tesztesetet olvasta vissza. Küldés és külső hálózati hívás nem történt.
+
+### Rollback
+
+A pilot opció zárása után az ellenőrzés nyolc eredeti útvonalat és nulla riporterőforrást talált. A Bástya a jelölt SHA-ról a saját mentésből pontosan visszaállította az eredeti MU-fájlt. Az adatbázis-import és a 22 tábla 167 rendezett szintetikus sorának visszaolvasása sikerült. A sémaellenőrzés 21 táblán karakterkészlet- vagy oszlopdefiníciós eltérést jelzett, ezért a DB-visszaállítás elfogadása függőben van. Az eldobható tesztkörnyezet lezárult.
+
 ## 2026-12-15 — Sharity partnerprogramok feltételei
 
 Az additív `impactshop-program-terms.php` a meglévő, egy fájlra korlátozott Bástya-utat használja. Az eredeti fizikai hiány, a saját manifest és lenyomat, a PHP-lint és a `0444` mód része a célzott elfogadásnak. Az egyetlen opció visszaállítását a fájl-visszaállítástól függetlenül a saját fizikai utólenyomat védi. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-15-shopping-program-terms.md).
