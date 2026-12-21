@@ -1,3 +1,7 @@
+## 2026-12-21 — Egyedi NGO-felvétel tulajdonosi nyilatkozattal
+
+Az operátor egy konkrét új szervezethez engedélyezett, pontosan rögzített döntést köthet a tervhez. A történeti forrás az alapértelmezés, az összes többi ütközésvizsgálat mindkét esetben lefut. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-enrollment-owner-evidence.md).
+
 ## 2026-12-21 — NGO Card hiányzó támogatási adat
 
 A megosztóoldal, a beágyazás és a PDF a szervezet nevét és támogatási útját megőrzi. Az elérhető támogatási adat és a tényleges nulla összeg külön ellenőrzést kapott. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-missing-support.md).
