@@ -9,16 +9,40 @@ declare(strict_types=1);
 $configFile = getenv('IMPACTSHOP_MYSQL_CONFIG') ?: '';
 $wpdbFile = getenv('IMPACTSHOP_WPDB_FILE') ?: '';
 $bindingOnly = in_array('--binding-only', $argv ?? [], true);
+$dognetOnly = in_array('--dognet-lifecycle-only', $argv ?? [], true);
+if ($bindingOnly && $dognetOnly) {
+    throw new RuntimeException('Choose one focused fixture');
+}
 if (getenv('IMPACTSHOP_MYSQL_SANDBOX_CONFIRM') !== 'LOCAL_IMPACTSHOP_ONLY'
     || !is_file($configFile) || is_link($configFile) || (fileperms($configFile) & 0777) !== 0600) {
     throw new RuntimeException('Explicit private local sandbox configuration required');
 }
 $cfg = json_decode(file_get_contents($configFile), true, 16, JSON_THROW_ON_ERROR);
-if (($cfg['host'] ?? '') !== '127.0.0.1' || ($cfg['database'] ?? '') !== 'impactshop_sandbox'
-    || ($cfg['user'] ?? '') !== 'impactshop_test' || !is_int($cfg['port']) || $cfg['port'] < 1024
+if (($cfg['database'] ?? '') !== 'impactshop_sandbox' || ($cfg['user'] ?? '') !== 'impactshop_test'
     || !is_file($wpdbFile) || is_link($wpdbFile)
     || hash_file('sha256', $wpdbFile) !== ($cfg['wpdbSha256'] ?? '')) {
     throw new RuntimeException('Refusing nonlocal or unverified database input');
+}
+$fixtureSocket = null;
+if ($dognetOnly && array_key_exists('socket', $cfg)) {
+    $providedSocket = $cfg['socket'];
+    $socket = is_string($providedSocket) && str_starts_with($providedSocket, '/') ? realpath($providedSocket) : false;
+    $directory = $socket === false ? '' : dirname($socket);
+    if (($cfg['host'] ?? '') !== 'localhost' || isset($cfg['port']) || $socket === false
+        || is_link($providedSocket) || filetype($socket) !== 'socket'
+        || !preg_match('~^/(?:private/)?(?:tmp|var/folders)/.+$~D', $directory)
+        || (fileperms($directory) & 0777) !== 0700
+        || fileowner($directory) !== fileowner($configFile) || fileowner($socket) !== fileowner($directory)) {
+        throw new RuntimeException('Refusing socket outside a private disposable directory');
+    }
+    $fixtureSocket = $socket;
+    $dbHost = 'localhost:' . $socket;
+} else {
+    if (($cfg['host'] ?? '') !== '127.0.0.1' || !is_int($cfg['port'] ?? null)
+        || $cfg['port'] < 1024 || $cfg['port'] > 65535) {
+        throw new RuntimeException('Refusing nonlocal or unverified database input');
+    }
+    $dbHost = '127.0.0.1:' . $cfg['port'];
 }
 define('ABSPATH', __DIR__ . '/');
 define('WP_CONTENT_DIR', __DIR__ . '/fixtures/no-wordpress-dropin');
@@ -71,10 +95,18 @@ require __DIR__ . '/../wp-content/mu-plugins/sharity-level-manager.php';
 require __DIR__ . '/../wp-content/mu-plugins/sharity-points-manager.php';
 require __DIR__ . '/../wp-content/mu-plugins/sharity-points-impactshop-manager.php';
 function connection(): wpdb {
-    global $cfg;
-    $db = new wpdb($cfg['user'], $cfg['password'], $cfg['database'], '127.0.0.1:' . $cfg['port']);
+    global $cfg, $dbHost, $fixtureSocket;
+    $db = new wpdb($cfg['user'], $cfg['password'], $cfg['database'], $dbHost);
     $db->suppress_errors(true); $db->set_prefix('impactshop_test_');
     if (!$db->ready) { throw new RuntimeException('Local database unavailable'); }
+    if ($fixtureSocket !== null) {
+        $identity = $db->get_row('SELECT @@socket AS socket, @@skip_networking AS fixture_skip_networking, DATABASE() AS db', ARRAY_A);
+        if (!is_array($identity) || (string) $identity['fixture_skip_networking'] !== '1' || $identity['db'] !== $cfg['database']
+            || realpath($identity['socket']) !== $fixtureSocket) {
+            $db->close();
+            throw new RuntimeException('Unexpected server on disposable socket');
+        }
+    }
     return $db;
 }
 function sql(wpdb $db, string $query) {
@@ -102,6 +134,9 @@ $wpdb = connection();
 $source = file_get_contents(__DIR__ . '/../wp-content/mu-plugins/sharity-points.php');
 eval(substr($source, strpos($source, 'function sharity_points_migrate_impactshop(')));
 $existing = $wpdb->get_col('SHOW TABLES');
+if ($dognetOnly && ($wpdb->last_error !== '' || $existing !== [])) {
+    throw new RuntimeException('Focused fixture requires a fresh empty database');
+}
 $owned=['user_points','point_transactions','level_history','decay_logs','user_referrals','impactshop_point_settlements','impactshop_point_changes','impactshop_affiliate_intents','impact_partner_tx','impact_partner_config'];
 check(array_diff($existing,array_map(fn($t)=>'impactshop_test_'.$t,$owned))===[], 'own database contains no foreign tables');
 foreach($owned as $t){sql($wpdb,'DROP TABLE IF EXISTS impactshop_test_'.$t);}
@@ -150,6 +185,104 @@ function captured(array $event): int {
 function total(): int { global $wpdb; return (int)$wpdb->get_var("SELECT points_total FROM impactshop_test_user_points WHERE pseudo_id='abcdef123456'"); }
 function eventRow(int $id): array { global $wpdb; return $wpdb->get_row($wpdb->prepare('SELECT * FROM impactshop_test_impactshop_point_changes WHERE id=%d',$id),ARRAY_A); }
 $run=str_repeat('1',32);
+
+function impactshop_sharity_affiliate_table() { global $wpdb; return $wpdb->prefix.'impactshop_affiliate_intents'; }
+function loadDognetFixture(): void
+{
+    require_once __DIR__ . '/../wp-content/mu-plugins/impactshop-dognet-points.php';
+    $affiliateSource=file_get_contents(__DIR__.'/../wp-content/mu-plugins/impactshop-sharity-affiliate-runtime.php');
+    $start=strpos($affiliateSource,'function impactshop_sharity_affiliate_correlate(');
+    $end=strpos($affiliateSource,'function impactshop_sharity_affiliate_retention_cleanup(', $start);
+    eval(substr($affiliateSource,$start,$end-$start));
+}
+
+function checkDognetHistoricalIntent(array $row, Sharity_Impactshop_Points_Manager $manager, string $run): void
+{
+    global $wpdb, $options, $pseudo;
+    if (!in_array('impactshop:dognet:26081', $options['sharity_points_impactshop_lanes'], true)) {
+        $options['sharity_points_impactshop_lanes'][] = 'impactshop:dognet:26081';
+    }
+    $options['sharity_points_impactshop_cutover_utc'] = '2026-10-26 00:00:00';
+    // A new purchase first reported after departure keeps the durable civil and publisher scope.
+    sql($wpdb, "ALTER TABLE impactshop_test_impactshop_affiliate_intents
+        ADD COLUMN provider_scope_ref VARCHAR(96) NULL, ADD COLUMN authority_snapshot_ref VARCHAR(160) NOT NULL DEFAULT ''");
+    $options['impactshop_sharity_affiliate_binding_schema'] = '1';
+    $historicalToken = 'sat1_' . str_repeat('H', 43);
+    $historicalDigest = hash('sha256', $historicalToken);
+    check($wpdb->insert('impactshop_test_impactshop_affiliate_intents', [
+        'activation_id'=>'act1_' . str_repeat('a',32), 'provider_token_hash'=>$historicalDigest,
+        'subject_ref'=>impactshop_sharity_affiliate_subject_ref($pseudo), 'provider_key'=>'dognet',
+        'partner_key'=>'departed-dognet-shop', 'provider_program_ref'=>'dognet:971', 'provider_scope_ref'=>'26081',
+        'ngo_ref'=>'17', 'authority_snapshot_ref'=>'dognet-verified-ngo-v1', 'source_placement'=>'dognet-verified-ngo-v1',
+        'status'=>'redirected', 'delete_after'=>'2030-01-01', 'redirected_at'=>'2026-10-28 08:00:00',
+    ]) === 1, 'Retained original Dognet intent inserted');
+    $late = array_replace($row, [
+        'campaign_id'=>'971','ad_channel_id'=>'26081','id'=>'799','order_id'=>'departed-first-approved',
+        'data1'=>$historicalToken,'rstatus'=>'A',
+    ]);
+    $beforeLate = total();
+    $countTransactions = static fn() => (int) $wpdb->get_var('SELECT COUNT(*) FROM impactshop_test_point_transactions');
+    $beforeTransactions = $countTransactions();
+    $firstLateEvent = impactshop_dognet_points_event($late, '26081');
+    check($firstLateEvent['kind'] === 'award', 'First approved report can use real historical SQL scope after departure');
+    $firstLateId = captured($firstLateEvent);
+    $lateRoot = eventRow($firstLateId)['root_id'];
+    $readReceipt = static fn() => $wpdb->get_var($wpdb->prepare(
+        'SELECT attribution_binding_json FROM impactshop_test_impactshop_point_settlements WHERE root_id=%s', $lateRoot
+    ));
+    $lateReceipt = $readReceipt();
+    $binding = json_decode($lateReceipt, true);
+    check($binding['programRef']==='dognet:971' && $binding['scopeRef']==='26081'
+        && $binding['ngoRef']==='17' && $binding['tokenDigest']===$historicalDigest
+        && $binding['subjectDigest']===hash('sha256', impactshop_sharity_affiliate_subject_ref($pseudo)),
+        'Native purchase root retains the original campaign, channel, civil and owner');
+    $r = $manager->apply_impactshop_event($firstLateId, $run);
+    check($r['success'] && $r['actual_delta']===2000 && total()===$beforeLate+2000
+        && $countTransactions()===$beforeTransactions+1, 'First late approval applies once');
+    $observer = connection();
+    try {
+        $visibleBalance = $observer->get_var("SELECT points_total FROM impactshop_test_user_points WHERE pseudo_id='abcdef123456'");
+        $visibleReceipt = $observer->get_var($observer->prepare(
+            'SELECT attribution_binding_json FROM impactshop_test_impactshop_point_settlements WHERE root_id=%s', $lateRoot
+        ));
+        check($observer->last_error==='' && (int) $visibleBalance===$beforeLate+2000 && $visibleReceipt===$lateReceipt,
+            'Second connection can see the committed balance and immutable purchase binding');
+    } finally {
+        $observer->close();
+    }
+    sql($wpdb, "UPDATE impactshop_test_impactshop_affiliate_intents SET provider_scope_ref='26082' WHERE partner_key='departed-dognet-shop'");
+    $wrongChannel = array_replace($late, ['id'=>'800', 'order_id'=>'wrong-channel']);
+    $wrongEvent = impactshop_dognet_points_event($wrongChannel, '26081');
+    check($wrongEvent['kind']==='adjustment' && $wrongEvent['manual_reason']==='dognet_verified_intent_mismatch',
+        'A different retained channel cannot produce an award');
+    $wrongId = captured($wrongEvent);
+    $r = $manager->apply_impactshop_event($wrongId, $run);
+    check($r['success'] && eventRow($wrongId)['status']==='manual' && total()===$beforeLate+2000,
+        'Wrong-channel case writes no points');
+    sql($wpdb, "UPDATE impactshop_test_impactshop_affiliate_intents SET delete_after='2020-01-01', provider_scope_ref='26081' WHERE partner_key='departed-dognet-shop'");
+    check(captured(impactshop_dognet_points_event($late,'26081'))===$firstLateId
+        && $manager->apply_impactshop_event($firstLateId,$run)['duplicate']
+        && total()===$beforeLate+2000 && $countTransactions()===$beforeTransactions+1 && $readReceipt()===$lateReceipt,
+        'Repeated late approval after intent expiry keeps the exact civil binding and adds zero points');
+
+}
+
+if ($dognetOnly) {
+    loadDognetFixture();
+    $dognet_fx_reads = 0;
+    $row = ['created_at'=>'2026-10-28 10:00:00', 'commission'=>'10', 'total_cost'=>'100',
+        'date_approved'=>'2026-10-28 14:00:00', 'rtype'=>'S'];
+    try {
+        checkDognetHistoricalIntent($row, $manager, $run);
+    } finally {
+        foreach ($owned as $table) {
+            sql($wpdb, 'DROP TABLE IF EXISTS impactshop_test_' . $table);
+        }
+    }
+    check($wpdb->get_col('SHOW TABLES')===[], 'Focused Dognet fixture leaves the disposable database empty');
+    echo "Impact Shop historical Dognet SQL integration passed ({$checks} checks)\n";
+    exit;
+}
 if ($bindingOnly) {
     // Load only the actual existing shopping migration functions; no routes or runtime hooks.
     $affiliateSource = file_get_contents(__DIR__ . '/../wp-content/mu-plugins/impactshop-sharity-affiliate-runtime.php');
@@ -447,12 +580,7 @@ check($r['success'] && $r['recovered_commit'] && count($actions)===$actionsBefor
 check((new Sharity_Points_Manager())->award_points_for_pseudo($decayPseudo,5,'bonus','ack-fixture',['source_type'=>'jysk_campaign'],'jysk:lost-ack')['duplicate']
     && (int)$wpdb->get_var("SELECT COUNT(*) FROM impactshop_test_point_transactions WHERE dedupe_key='jysk:lost-ack'")===1,'readback then replay cannot double-credit JYSK');
 // Real Dognet adapter -> immutable SQL capture -> existing economic transaction.
-require __DIR__ . '/../wp-content/mu-plugins/impactshop-dognet-points.php';
-function impactshop_sharity_affiliate_table() { global $wpdb; return $wpdb->prefix.'impactshop_affiliate_intents'; }
-$affiliateSource=file_get_contents(__DIR__.'/../wp-content/mu-plugins/impactshop-sharity-affiliate-runtime.php');
-$start=strpos($affiliateSource,'function impactshop_sharity_affiliate_correlate(');
-$end=strpos($affiliateSource,'function impactshop_sharity_affiliate_retention_cleanup(', $start);
-eval(substr($affiliateSource,$start,$end-$start));
+loadDognetFixture();
 function impactshop_get_shops() { return [['shop_slug'=>'dognet-test','dognet_base'=>'https://go.dognet.com/?cid=357']]; }
 function dognet_extract_campaign_id_from_base($base) { parse_str(parse_url($base,PHP_URL_QUERY),$q);return $q['cid']??0; }
 function get_transient($key) { return $GLOBALS['dognet_quotes'][$key]??false; }
@@ -536,43 +664,7 @@ check(eventRow($newRegioId)['root_id'] === eventRow($oldRegioId)['root_id']
     && eventRow($newRegioId)['status'] === 'manual' && total() === $beforeRecovery,
     'Fallback leaves the already-manual settlement under review and cannot post points');
 
-// A new purchase first reported after departure keeps the durable civil and publisher scope.
-sql($wpdb, "ALTER TABLE impactshop_test_impactshop_affiliate_intents
-    ADD COLUMN provider_scope_ref VARCHAR(96) NULL, ADD COLUMN authority_snapshot_ref VARCHAR(160) NOT NULL DEFAULT ''");
-$options['impactshop_sharity_affiliate_binding_schema'] = '1';
-$historicalToken = 'sat1_' . str_repeat('H', 43);
-$historicalDigest = hash('sha256', $historicalToken);
-check($wpdb->insert('impactshop_test_impactshop_affiliate_intents', [
-    'activation_id'=>'act1_' . str_repeat('a',32), 'provider_token_hash'=>$historicalDigest,
-    'subject_ref'=>impactshop_sharity_affiliate_subject_ref($pseudo), 'provider_key'=>'dognet',
-    'partner_key'=>'departed-dognet-shop', 'provider_program_ref'=>'dognet:971', 'provider_scope_ref'=>'26081',
-    'ngo_ref'=>'17', 'authority_snapshot_ref'=>'dognet-verified-ngo-v1', 'source_placement'=>'dognet-verified-ngo-v1',
-    'status'=>'redirected', 'delete_after'=>'2030-01-01', 'redirected_at'=>'2026-10-28 08:00:00',
-]) === 1, 'Retained original Dognet intent inserted');
-$late = array_replace($dn, [
-    'campaign_id'=>'971','id'=>'799','order_id'=>'departed-first-approved','data1'=>$historicalToken,'rstatus'=>'A',
-]);
-$beforeLate = total();
-$firstLateEvent = impactshop_dognet_points_event($late, '26081');
-check($firstLateEvent['kind'] === 'award', 'First approved report can use real historical SQL scope after departure');
-$firstLateId = captured($firstLateEvent);
-$lateRoot = eventRow($firstLateId)['root_id'];
-$readReceipt = static fn() => $wpdb->get_var($wpdb->prepare(
-    'SELECT attribution_binding_json FROM impactshop_test_impactshop_point_settlements WHERE root_id=%s', $lateRoot
-));
-$lateReceipt = $readReceipt();
-$binding = json_decode($lateReceipt, true);
-check($binding['programRef']==='dognet:971' && $binding['scopeRef']==='26081'
-    && $binding['ngoRef']==='17' && $binding['tokenDigest']===$historicalDigest
-    && $binding['subjectDigest']===hash('sha256', impactshop_sharity_affiliate_subject_ref($pseudo)),
-    'Native purchase root retains the original campaign, channel, civil and owner');
-$r = $manager->apply_impactshop_event($firstLateId, $run);
-check($r['success'] && $r['actual_delta']===2000 && total()===$beforeLate+2000, 'First late approval applies once');
-sql($wpdb, "UPDATE impactshop_test_impactshop_affiliate_intents SET delete_after='2020-01-01' WHERE partner_key='departed-dognet-shop'");
-check(captured(impactshop_dognet_points_event($late,'26081'))===$firstLateId
-    && $manager->apply_impactshop_event($firstLateId,$run)['duplicate']
-    && total()===$beforeLate+2000 && $readReceipt()===$lateReceipt,
-    'Repeated late approval after intent expiry keeps the exact civil binding and adds zero points');
+checkDognetHistoricalIntent($dn, $manager, $run);
 
 // Full signed partner receiver -> durable capture -> real SQL settlement.
 // Only this disposable database enables the synthetic partner lane.
