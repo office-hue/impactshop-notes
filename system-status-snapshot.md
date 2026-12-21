@@ -1,6 +1,6 @@
-## 2026-12-21 — NGO-katalógus és Card forrásjelölt
+## 2026-12-21 — NGO-katalógus és Card
 
-A forrás Draft PR-ben van. Az izolált MariaDB 209 ellenőrzése és a két Card-próba összesen 70 ellenőrzése sikerült. A valódi szervezet azonosítójának kiosztása, az éles séma és telepítés, valamint a természetes Card-snapshot elfogadása függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-catalog-operator-enrollment.md).
+A katalógusforrás a főágon van. Az izolált MariaDB 209 ellenőrzése és a két Card-próba összesen 70 ellenőrzése sikerült. Az új éles foglalási tábla üres és ellenőrzött. Az összeg nélküli megosztókártya javítása a kiadási csomag része. A telepítés, a szervezeti azonosító kiosztása és a természetes Card-snapshot elfogadása függőben van. [Katalógus kiadási rekord](docs/protected-change-records/2026-12-21-ngo-catalog-operator-enrollment.md) · [Card kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-missing-support.md).
 
 ## 2026-12-21 — Profil: egyidejű munkamenet-megújítás
 

@@ -63,6 +63,18 @@ async function finish(f){assert.deepEqual(f.errors,[]);assert.deepEqual(f.escape
 const hrefs=f=>f.page.locator('[data-ngo-card] a').evaluateAll(as=>as.map(a=>a.getAttribute('href')));
 const events=f=>f.page.evaluate(()=>window.dataLayer);
 
+test('identity-only full, compact and widget embeds keep the CTA without invented amounts or rank',async()=>{
+ const f=await fixture({data:{...provider,amount:null,rank:null,challenge_amount:null,total_donation:null,supporters:null}});
+ for(const variant of variants){
+  const card=f.page.locator('#'+variant);
+  assert.equal(await card.locator('.impact-ngo-card__title').textContent(),provider.name);
+  assert.equal(await card.locator('.impact-ngo-card__cta, .impact-ngo-card__widget-cta').count(),1);
+  assert.equal(await card.locator('.impact-ngo-card__stats, .impact-ngo-card__widget-amount, .impact-ngo-card__rank, [data-ngo-estimate], [data-ngo-money-note]').count(),0);
+ }
+ assert.equal(f.fxCalls(),0);
+ await finish(f);
+});
+
 test('full compact widget follow all four languages and restore HU without changing provider data, money, URLs or views',async()=>{
  const f=await fixture();const initialLinks=await hrefs(f);
  assert.equal((await events(f)).filter(e=>e.event==='card_view').length,3);
