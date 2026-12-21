@@ -148,6 +148,40 @@ final class SharityNgoCatalogEnrollment
         }
     }
 
+    private static function assertCardHistory(array $input, array $ngo): void
+    {
+        $source = array_key_exists('cardHistorySource', $input) ? $input['cardHistorySource'] : 'totals';
+        if ($source === 'totals') {
+            if (array_key_exists('authorityEvidence', $input)) {
+                throw new RuntimeException('card_history_authority_mismatch');
+            }
+            $history = JyskNgoEnrollment::jsonFile(self::checkedFile($input, 'cardHistory'));
+            if ($history !== ['slug'=>$ngo['slug'], 'existingTotals'=>false]) {
+                throw new RuntimeException('card_historical_identity_not_clear');
+            }
+            return;
+        }
+
+        if ($source !== 'owner-confirmed-new' || array_key_exists('cardHistory', $input)
+            || ($input['authorityEvidence']['sha256'] ?? null) !== ($input['authorityEvidenceSha256'] ?? null)) {
+            throw new RuntimeException('card_history_authority_mismatch');
+        }
+        $evidenceBytes = file_get_contents(self::checkedFile($input, 'authorityEvidence'));
+        if ($evidenceBytes === false || !hash_equals($input['authorityEvidenceSha256'], hash('sha256', $evidenceBytes))) {
+            throw new RuntimeException('source_snapshot_mismatch');
+        }
+        $evidence = json_decode($evidenceBytes, true, 64, JSON_THROW_ON_ERROR);
+        if (($evidence['decision'] ?? null) !== 'owner-confirmed-new'
+            || !is_string($evidence['approvalEvent'] ?? null)
+            || !preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $evidence['approvalEvent'])
+            || ($evidence['organization']['taxNumber'] ?? null) !== $ngo['taxNumber']
+            || ($evidence['organization']['name'] ?? null) !== $ngo['name']
+            || ($evidence['organization']['slug'] ?? null) !== $ngo['slug']
+            || ($evidence['organization']['website_url'] ?? null) !== $ngo['website_url']) {
+            throw new RuntimeException('card_history_authority_mismatch');
+        }
+    }
+
     private function nextId(array $input, array $ngo): int
     {
         $this->ensureSchema($input['references'] ?? []);
@@ -211,11 +245,7 @@ final class SharityNgoCatalogEnrollment
             $used[(int) ($current['ngo_id'] ?? 0)] = true;
         }
         // The active directory excludes historical and unapproved Card slugs.
-        // The producer supplies a fresh, explicit check of the totals source.
-        $history = JyskNgoEnrollment::jsonFile(self::checkedFile($input, 'cardHistory'));
-        if ($history !== ['slug'=>$ngo['slug'], 'existingTotals'=>false]) {
-            throw new RuntimeException('card_historical_identity_not_clear');
-        }
+        self::assertCardHistory($input, $ngo);
         $options = $this->table('options');
         foreach (['impactshop_ngo_card_approved_slugs', 'impactshop_ngo_card_pending_slugs'] as $name) {
             $stored = $this->row("SELECT option_value FROM {$options} WHERE BINARY option_name=?", [$name]);
