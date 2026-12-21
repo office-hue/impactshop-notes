@@ -4,17 +4,19 @@
  * Description: Publishes the approved, read-only merchant offers snapshot.
  */
 
-defined('ABSPATH') || exit;
+defined('ABSPATH') || (PHP_SAPI === 'cli' && defined('SHARITY_MERCHANT_OFFERS_OPERATOR')) || exit;
 
 const SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION = 'sharity_shopping_merchant_offers_snapshot_v1';
 
-add_action('rest_api_init', static function (): void {
-    register_rest_route('sharity/v1', '/shopping/merchant-offers', [
-        'methods' => 'GET',
-        'permission_callback' => '__return_true',
-        'callback' => 'sharity_shopping_merchant_offers_response',
-    ]);
-});
+if (defined('ABSPATH')) {
+    add_action('rest_api_init', static function (): void {
+        register_rest_route('sharity/v1', '/shopping/merchant-offers', [
+            'methods' => 'GET',
+            'permission_callback' => '__return_true',
+            'callback' => 'sharity_shopping_merchant_offers_response',
+        ]);
+    });
+}
 
 function sharity_shopping_merchant_offers_response(): WP_REST_Response
 {
@@ -23,7 +25,7 @@ function sharity_shopping_merchant_offers_response(): WP_REST_Response
     } catch (Throwable $failure) {
         $snapshot = null;
     }
-    $response = new WP_REST_Response(sharity_shopping_merchant_offers_project($snapshot, time()), 200);
+    $response = new WP_REST_Response(sharity_shopping_merchant_offers_public_projection($snapshot, time()), 200);
     $response->header('Cache-Control', 'private, no-store');
     return $response;
 }
@@ -170,4 +172,45 @@ function sharity_shopping_merchant_offers_project(mixed $snapshot, int $now): ar
     // The first-party consumer rejects responses above 64 KiB.
     $json = json_encode($envelope);
     return is_string($json) && strlen($json) <= 65536 ? $envelope : $unavailable;
+}
+
+function sharity_shopping_merchant_offers_editorial(mixed $offer, int $now): ?array
+{
+    if (!is_array($offer) || count($offer) !== 11
+        || ($offer['offerId'] ?? null) !== '19150'
+        || ($offer['sourceKind'] ?? null) !== 'editorial'
+        || ($offer['publicationAllowed'] ?? null) !== true
+        || ($offer['merchant'] ?? null) !== 'MaiUtazás'
+        || ($offer['kind'] ?? null) !== 'sale'
+        || !array_key_exists('code', $offer) || $offer['code'] !== null
+        || ($offer['sourceUrl'] ?? null) !== 'https://www.maiutazas.hu/ajanlat/videki-kikapcsolodas-az-orseg-labanal-7'
+        || !sharity_shopping_merchant_offers_text($offer['benefitText'] ?? null, 160)
+        || !sharity_shopping_merchant_offers_text($offer['conditionsText'] ?? null, 600)
+        || trim($offer['benefitText']) === '' || trim($offer['conditionsText']) === '') {
+        return null;
+    }
+
+    $observed = sharity_shopping_merchant_offers_date($offer['observedAt'] ?? null);
+    $valid = sharity_shopping_merchant_offers_date($offer['validUntil'] ?? null);
+    if ($observed === null || $valid === null || $observed > $now || $now >= $valid) {
+        return null;
+    }
+
+    return $offer;
+}
+
+function sharity_shopping_merchant_offers_public_projection(mixed $snapshot, int $now): array
+{
+    $affiliate = sharity_shopping_merchant_offers_project($snapshot, $now);
+    if (!is_array($snapshot) || ($snapshot['schemaVersion'] ?? null) !== 1) {
+        return $affiliate;
+    }
+    $editorial = sharity_shopping_merchant_offers_editorial($snapshot['editorialOffer'] ?? null, $now);
+    if ($editorial === null) {
+        return $affiliate;
+    }
+
+    $combined = $affiliate + ['editorialOffer' => $editorial];
+    $json = json_encode($combined);
+    return is_string($json) && strlen($json) <= 65536 ? $combined : $affiliate;
 }

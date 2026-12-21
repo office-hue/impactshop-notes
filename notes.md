@@ -9064,3 +9064,7 @@ Az elkülönített Preview saját hatókör, lista és ügyoldal GET-jét a megl
 ## 2026-12-18 — Profil jelszókezelős belépőűrlap
 
 A `/profil/` teljes shortcode belépőmezőit a külön Mentés űrlap mellől saját POST-űrlapba rendezzük. A kompakt widget, az eredeti REST hitelesítés, kódmentés, nonce, session, pont és visszatérési szabály nem változik. Fő kockázat: régi HTML/JS keveredése és dupla beküldés. [Ellenőrzési és visszaállítási terv](docs/protected-change-records/2026-12-18-profile-autofill.md).
+
+## 2026-12-21 — MaiUtazás #19150
+
+Helyi WordPress-forrásjelölt a közös Shopping GET szerkesztett ajánlatára. A két frissítési ág megőrzi egymás adatait, az elkészült helyi PHP-próba szintetikus. A publikációhoz tényleges megfigyelési idő, jóváhagyott lejárat és külön kiadási sáv kell. [Ajánlati szerződés és visszaállítás](docs/sharity-merchant-offers.md#szerkesztett-maiutazás-ajánlat).
