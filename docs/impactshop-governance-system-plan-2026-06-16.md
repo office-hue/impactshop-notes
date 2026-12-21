@@ -1,3 +1,7 @@
+## 2026-12-21 — Egyidejű Profil-munkamenetmegújítás
+
+Csak a hiba nélküli, mindkét célidőben már egyező, zárolt aktív sor azonos megújítása nem reteszelhet tartósan. A pontos visszaolvasás és commit kötelező; a közös biztonsági kapu változatlan. [Teszt, kiadás és visszaállítás](protected-change-records/2026-12-21-profile-owner-renewal-race.md).
+
 ## 2026-12-15 — A Profil REST-önellenőrzésének határa
 
 A meglévő központi owner-policy a hiányzó REST-szerver miatt csak az érintett kérésben állítja meg a védett Profil-műveleteket. A kézi tartós tiltás és az igazolt eltérés kezelése megmarad. A sikeres tartós bekapcsolás naplózott, rögzített okkódot kap. [Forrás, ellenőrzés és visszaállítás](protected-change-records/2026-12-15-profile-safe-disable-request-scope.md).

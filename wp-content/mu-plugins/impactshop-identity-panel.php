@@ -777,7 +777,13 @@ function impactshop_identity_owner_renew_coupled(string $pseudo_id, string $gran
         $expires_at,
         $grant_hash
     ));
-    if ($updated !== 1) {
+    // A concurrent renewal in this same second may already have written both
+    // target values. Only accept that no-op on the locked active, unrevoked
+    // row, and still require the normal exact readback and successful commit.
+    $already_renewed = $updated === 0
+        && ($locked['last_seen_at'] ?? null) === $now_sql
+        && ($locked['expires_at'] ?? null) === $expires_at;
+    if ($wpdb->last_error !== '' || ($updated !== 1 && !$already_renewed)) {
         $wpdb->query('ROLLBACK');
         impactshop_identity_expire_binding_cookies($pseudo_id, impactshop_identity_owner_cookie());
         impactshop_identity_mark_safe_disabled();

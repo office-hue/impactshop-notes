@@ -1,3 +1,7 @@
+## 2026-12-21 — Profil: azonos másodpercben megújított jogosultság
+
+Az izolált teszt a régi PHP-n reprodukálta a téves tiltást. A jelölt csak a zárolt sorban már igazolt azonos megújítást fogadja el, a valós hibák továbbra is lezárnak. A mai éles eseménnyel való egyezés nem igazolt. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-profile-owner-renewal-race.md).
+
 ## 2026-12-16 — Dognet last-click pont-hozzárendelés
 
 A célzott adapterpróba és a független forrásreview sikeres. A Payment 44 izolált SQL-ellenőrzése igazolja az egyszeri jóváírást és a korábbi kézi státusz megőrzését. [Kiadási és visszaállítási rekord](docs/protected-change-records/2026-12-16-dognet-regio-last-click.md).
