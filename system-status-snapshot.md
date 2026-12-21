@@ -1,6 +1,6 @@
 ## 2026-12-21 — Vendég Shopping NGO-lista
 
-A WordPress forrásjelölt és a célzott helyi próba elkészült. A BFF integráció, a staging és az éles elfogadás függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-shopping-selectable-ngos.md).
+A nyilvános válasz örökölt idézőjelpárját javító forrásjelölt 247 rekordos célzott helyi próbája elkészült. A védett stage tényleges Web-SAPI-próbája, a BFF belépésből visszatérő ága és az éles elfogadás függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-shopping-selectable-ngos.md).
 
 ## 2026-12-21 — Curling Egylet és az App Card neve
 

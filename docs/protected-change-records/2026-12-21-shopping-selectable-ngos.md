@@ -18,6 +18,13 @@ mezőket ad. Az ID decimális szöveg, a három jogosultsági jelző igaz. A
 ablakot jelöli. A szerződés az upstream CSV frissességéről külön állítást
 nem tesz. A válasz HTTP-cache szabálya `private, no-store`.
 
+A nyilvános válaszban az igazolt örökölt idézőjelpár javítása csak a
+megjelenített nevet érinti. A név eleji U+0084 és a szóközzel folytatódó
+U+0094 pár a Windows-1252 megfelelője szerint U+201E és U+201D lesz.
+A név többi karaktere és az adatbázisban tárolt név megmarad. Egyéb
+tiltott Unicode vezérlő-, formázó vagy HTML-határoló karakter esetén 503
+érkezik. A szigorú BFF-ellenőrzés változatlan.
+
 A régi fiókos `/shopping/ngos` és az aktiválás a saját session-szerződés
 szerint működik. Az aktiváló tranzakció aktív ID-t és kanonikus slugot köt.
 Az új BFF a választáskor és a belépésből visszatérve friss jogosultságot
@@ -39,6 +46,14 @@ a megőrzött slugot, UTC-t, a 10 000-es határt és a hibás eseteket igazolta.
 A SELECT szűrését és numerikus sorrendjét külön SQLite `query_only`
 fixture futtatta, változatlan írásszámlálóval. Az affiliate funkcionális
 és Bástya regresszió szintén átment.
+
+A névjavítás célpróbája 247 rekordos szintetikus listával ellenőrzi a
+javított idézőjelpárt, a normál ékezetes neveket, a Curling publikus
+azonosítóját és a tiltott karakterek 503 válaszát. A próba az egyetlen
+változatlan SELECT-et és a forrásadatok érintetlenségét is ellenőrzi.
+A #2529 szigorú BFF-projekciója a korábbi választ elutasította, a javított
+válaszból a javított név, egy normál név és a Curling azonosítója
+egyaránt kereshető volt.
 
 ## Smoke és UI ellenőrzőlista
 

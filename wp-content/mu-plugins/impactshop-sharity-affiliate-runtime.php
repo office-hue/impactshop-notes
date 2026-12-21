@@ -627,10 +627,14 @@ function impactshop_shopping_selectable_ngos(): WP_REST_Response
         $id = (string) ($row['sharity_ngo_id'] ?? '');
         $name = $row['name'] ?? null;
         $slug = $row['slug'] ?? null;
+        // A legacy Windows-1252 quote pair can survive a catalog import as C1 controls.
+        if (is_string($name) && preg_match('/\A\x{0084}[^\p{C}<>]+\x{0094}\p{Zs}[^\p{C}<>]+\z/u', $name) === 1) {
+            $name = strtr($name, ["\u{0084}" => '„', "\u{0094}" => '”']);
+        }
         if ((string) ($row['source_epoch'] ?? '') !== $sourceEpoch
             || preg_match('/^[1-9][0-9]{0,9}$/D', $id) !== 1
             || !impactshop_shopping_valid_ngo_slug($slug)
-            || !is_string($name) || trim($name) === '' || preg_match('//u', $name) !== 1
+            || !is_string($name) || trim($name) === '' || preg_match('/[\p{C}<>]/u', $name) !== 0
             || isset($ids[$id]) || isset($slugs[$slug])) {
             return $unavailable();
         }
