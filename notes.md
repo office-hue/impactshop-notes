@@ -1,3 +1,7 @@
+## 2026-12-21 — Hivatalos név az operátori új NGO-kártyán
+
+A Card az aktív operátori rekord hivatalos nevét jeleníti meg a természetes előállításkor és a meglévő gyorsítótár olvasásakor. Az eltárolt időpontok és támogatási adatok megmaradnak. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-canonical-name.md).
+
 ## 2026-12-21 — Egyedi NGO-felvétel tulajdonosi nyilatkozattal
 
 Az operátor egy konkrét új szervezethez engedélyezett, pontosan rögzített döntést köthet a tervhez. A történeti forrás az alapértelmezés, az összes többi ütközésvizsgálat mindkét esetben lefut. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-enrollment-owner-evidence.md).
