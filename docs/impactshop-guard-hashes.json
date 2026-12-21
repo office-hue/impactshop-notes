@@ -385,7 +385,7 @@
     "wp-content/mu-plugins/impactshop-profile-ui.php": "832917932bed954fe3442014f246105822c4083fc7bad482fd6cdcb18f5fd3d9",
     "scripts/jysk-ngo-catalog-enroll.php": "0c138bfd2fff453b6b344eedad1e061d93cef7322e67dd94f337a73f08b361c3",
     "scripts/jysk-ngo-catalog-reservation-schema.sql": "ba875a099bb590cf68c290e0ab1ef493368bddd47cc49220acd0ae6178eeb75d",
-    "scripts/sharity-ngo-catalog-enroll.php": "6cb9a1fc0d0234144e3517e19e85c4b02d851ade85b1707ac93d9341c532db5e",
+    "scripts/sharity-ngo-catalog-enroll.php": "5ce81a358843b505dec46b1049587e72dbb6e7423592c365d1b935d5ef9c2a28",
     "scripts/sharity-ngo-catalog-reservation-schema.sql": "2c7f864ccad8180d305531c99863350e418ad99af1d12cffec166408216175a6",
     "wp-content/mu-plugins/sharity-reward-observation.php": "cbdf032529d955a144fc2032158c6dec0250f1ec04efd3459f2165a013a34b3f",
     "wp-content/mu-plugins/impactshop-admitad.php": "63f7da1cf6d2d4c5143b23e7138dc191cbafda0cb34e5707983dbd97a96be5c6",
