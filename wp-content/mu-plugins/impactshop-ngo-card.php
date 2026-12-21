@@ -494,15 +494,22 @@ final class ImpactShop_NGO_Card_API
 
     private static function filter_registration_visibility(array $dataset, array $registrations): array
     {
-        $removed = false;
+        $changed = false;
         foreach ($dataset['items'] as $slug => $item) {
-            if ((isset($registrations[$slug]) && (int) $registrations[$slug]['visible'] !== 1)
-                || (!empty($item['catalog_registration']) && !isset($registrations[$slug]))) {
+            $registration = $registrations[$slug] ?? null;
+            $registeredCard = !empty($item['catalog_registration']);
+            if (($registration !== null && (int) $registration['visible'] !== 1)
+                || ($registeredCard && $registration === null)) {
                 unset($dataset['items'][$slug]);
-                $removed = true;
+                $changed = true;
+                continue;
+            }
+            if ($registeredCard && ($item['name'] ?? null) !== $registration['name']) {
+                $dataset['items'][$slug]['name'] = $registration['name'];
+                $changed = true;
             }
         }
-        if ($removed) {
+        if ($changed) {
             $dataset['hash'] = sha1(wp_json_encode($dataset['items']));
         }
         return $dataset;
@@ -599,7 +606,9 @@ final class ImpactShop_NGO_Card_API
                 'eur_formatted' => self::format_eur($amountEur),
             ];
 
-            $name = self::resolve_display_name($slug, $nameRaw);
+            $name = (int) ($registrations[$slug]['visible'] ?? 0) === 1
+                ? $registrations[$slug]['name']
+                : self::resolve_display_name($slug, $nameRaw);
 
             if (!self::ensure_slug_review_record($slug, $name)) {
                 continue;
@@ -677,7 +686,9 @@ final class ImpactShop_NGO_Card_API
                     'formatted'     => impactshop_format_huf(0),
                     'eur_formatted' => self::format_eur(0.0),
                 ];
-                $name = self::resolve_display_name($approvedSlug, $meta['name'] ?? '');
+                $name = $identityOnly && isset($registrations[$approvedSlug]['name'])
+                    ? $registrations[$approvedSlug]['name']
+                    : self::resolve_display_name($approvedSlug, $meta['name'] ?? '');
                 $requiresFillout = self::requires_fillout($approvedSlug);
                 $filloutEmbed    = $requiresFillout ? self::fillout_url($approvedSlug, 'ngo-card-embed') : '';
                 $goEmbed         = self::go_url($approvedSlug, 'ngo-card-embed');

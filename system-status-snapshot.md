@@ -1,3 +1,7 @@
+## 2026-12-21 — Curling Egylet és az App Card neve
+
+Az Egylet aktív a közös katalógusban. A vásárlási, Feladatok és közös alap adatforrása, valamint a Card címtára azonos szervezetet ad vissza. A természetesen frissült App-kártya eltérő neve reprodukálható. A javítás az élő adatforrás kanonikus nevét vetíti a kártyára. A forrásjelölt izolált próbája elkészült, a kiadás és a Web Card nyilvános ellenőrzése függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-canonical-name.md).
+
 ## 2026-12-21 — NGO-katalógus és Card
 
 A katalógus és a Card javítása élesben telepítve. Az új éles foglalási tábla üres és ellenőrzött. A tulajdonosi nyilatkozat bekötése az operátori forrásjelöltben van. Az első szervezeti azonosító kiosztása és a természetes Card-snapshot elfogadása függőben van. [Katalógus kiadási rekord](docs/protected-change-records/2026-12-21-ngo-catalog-operator-enrollment.md) · [Card kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-missing-support.md).
