@@ -2137,3 +2137,755 @@ if (defined('WP_CLI') && WP_CLI) {
             ['synopsis' => $synopsis]);
     }
 }
+
+// report-evidence.php
+
+// Pure local contract. IDs and attestation flags come from the trusted caller, never the browser.
+function sharity_report_id(mixed $id): bool
+{
+    return is_string($id) && preg_match('/^[a-z][a-z0-9_-]{0,39}$/D', $id) === 1;
+}
+
+function sharity_report_period(mixed $period): bool
+{
+    return is_string($period) && preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $period) === 1;
+}
+
+function sharity_report_validate(array $report): void
+{
+    foreach (['id', 'ngo', 'program', 'observation'] as $key) {
+        if (!sharity_report_id($report[$key] ?? null)) {
+            throw new InvalidArgumentException('invalid_' . $key);
+        }
+    }
+    if (!is_int($report['revision'] ?? null) || $report['revision'] < 1
+        || !sharity_report_period($report['period'] ?? null)
+        || !is_array($report['facts'] ?? null) || !$report['facts']) {
+        throw new InvalidArgumentException('invalid_report');
+    }
+    foreach ($report['facts'] as $field => $fact) {
+        if (!in_array($field, ['rescued', 'delivered', 'people'], true)
+            || !is_int($fact['value'] ?? null) || $fact['value'] < 0
+            || ($fact['unit'] ?? null) !== ($field === 'people' ? 'person' : 'kg')
+            || ($fact['period'] ?? null) !== $report['period']
+            || ($fact['observation'] ?? null) !== $report['observation']
+            || ($fact['confirmed'] ?? null) !== true) {
+            throw new InvalidArgumentException('invalid_fact');
+        }
+    }
+    if (isset($report['facts']['rescued'], $report['facts']['delivered'])
+        && $report['facts']['delivered']['value'] > $report['facts']['rescued']['value']) {
+        throw new InvalidArgumentException('quantity_conflict');
+    }
+}
+
+// Only evidence tied to this exact statement and revision can confirm delivery.
+// A private accounting document cannot upgrade outcome evidence.
+function sharity_report_receipt(array $report): ?array
+{
+    sharity_report_validate($report);
+    $fact = $report['facts']['delivered'] ?? null;
+    $sources = $report['sources'] ?? [];
+    if (!is_array($sources)) {
+        throw new InvalidArgumentException('invalid_sources');
+    }
+    $match = null;
+    foreach ($sources as $s) {
+        if (!is_array($s) || ($s['type'] ?? null) !== 'recipient_receipt'
+            || ($s['checked'] ?? null) !== true || ($s['field'] ?? null) !== 'delivered'
+            || ($s['report'] ?? null) !== $report['id'] || ($s['report_revision'] ?? null) !== $report['revision']
+            || ($s['ngo'] ?? null) !== $report['ngo'] || ($s['program'] ?? null) !== $report['program']
+            || ($s['observation'] ?? null) !== $report['observation'] || !$fact) {
+            continue;
+        }
+        if (!sharity_report_id($s['id'] ?? null) || !is_int($s['revision'] ?? null) || $s['revision'] < 1
+            || !is_string($s['locator'] ?? null) || trim($s['locator']) === '') {
+            throw new InvalidArgumentException('invalid_source');
+        }
+        foreach (['period', 'unit', 'value'] as $key) {
+            if (($s[$key] ?? null) !== $fact[$key]) {
+                throw new InvalidArgumentException('receipt_conflict');
+            }
+        }
+        $match = array_intersect_key($s, array_flip(['id', 'revision', 'locator']));
+    }
+    return $match;
+}
+
+// Only the approved aggregate and fixed labels may leave this module.
+function sharity_report_excerpt(array $report, string $audience): array
+{
+    $receipt = sharity_report_receipt($report);
+    if ($audience !== 'public' && !preg_match('/^company:[a-z][a-z0-9_-]{0,39}$/D', $audience)) {
+        throw new InvalidArgumentException('invalid_audience');
+    }
+    $view = ['period' => $report['period']];
+    if (isset($report['facts']['delivered'])) {
+        $view += ['delivered_kg' => $report['facts']['delivered']['value'],
+            'label' => $receipt ? 'Átvétellel egyeztetett adat' : 'Az NGO közlése'];
+    } else {
+        $view += ['label' => 'Az NGO közlése', 'update' => 'Beszámoló érkezett a programról.'];
+    }
+    return $view;
+}
+
+function sharity_report_fingerprint(array $report, string $audience): string
+{
+    $view = sharity_report_excerpt($report, $audience);
+    return hash('sha256', json_encode([$report['id'], $report['ngo'], $report['program'],
+        $report['observation'], $report['revision'], $audience, $view], JSON_THROW_ON_ERROR));
+}
+
+// Authorization and review are server-provided snapshots. No default publication on error.
+function sharity_report_release(array $report, string $audience, array $approval): ?array
+{
+    if (($approval['active'] ?? null) !== true || ($approval['review'] ?? null) !== 'clear'
+        || ($approval['audience'] ?? null) !== $audience || ($approval['ngo'] ?? null) !== ($report['ngo'] ?? null)
+        || !is_string($approval['digest'] ?? null)) {
+        return null;
+    }
+    try {
+        if (!hash_equals(sharity_report_fingerprint($report, $audience), $approval['digest'])) {
+            return null;
+        }
+        return sharity_report_excerpt($report, $audience);
+    } catch (InvalidArgumentException $invalid) {
+        return null;
+    }
+}
+
+// report-indicators.php
+
+// Largest remainders. The uncovered cost participates but loses ties to real IDs.
+function sharity_report_split(mixed $units, mixed $total, array $parts): array
+{
+    if (!is_int($units) || $units < 0 || !is_int($total) || $total <= 0 || !$parts) {
+        throw new InvalidArgumentException('invalid_basis');
+    }
+    $uncovered = $total;
+    foreach ($parts as $id => $cost) {
+        if (!sharity_report_id($id) || !is_int($cost) || $cost < 0 || $cost > $uncovered) {
+            throw new InvalidArgumentException('invalid_cost_or_overfunding');
+        }
+        $uncovered -= $cost;
+    }
+    ksort($parts, SORT_STRING);
+    $parts['~'] = $uncovered;
+    $left = $units;
+    $shares = $remainders = [];
+    foreach ($parts as $id => $cost) {
+        if ($cost && $units > intdiv(PHP_INT_MAX, $cost)) {
+            throw new OverflowException('quantity_cost_product');
+        }
+        $product = $units * $cost;
+        $shares[$id] = intdiv($product, $total);
+        $left -= $shares[$id];
+        $remainders[$id] = $product % $total;
+    }
+    // PHP 8 stable sort keeps the lexical order above for equal remainders.
+    arsort($remainders, SORT_REGULAR);
+    foreach ($remainders as $id => $unused) {
+        if (!$left) {
+            break;
+        }
+        $shares[$id]++;
+        $left--;
+    }
+    $unassigned = $shares['~'];
+    unset($shares['~']);
+    return ['shares' => $shares, 'unassigned' => $unassigned];
+}
+
+// Revision-aware synthetic ledger. A correction is a replacement amount, never an extra payment.
+function sharity_report_costs(array $report, array $basis): array
+{
+    if (($basis['verified'] ?? null) !== true || !is_int($basis['total'] ?? null) || $basis['total'] <= 0
+        || !sharity_report_id($basis['scope'] ?? null) || !is_int($basis['revision'] ?? null) || $basis['revision'] < 1
+        || !is_array($basis['events'] ?? null) || !$basis['events']) {
+        throw new InvalidArgumentException('missing_verified_cost');
+    }
+    foreach (['ngo', 'program', 'period', 'observation'] as $field) {
+        if (($basis[$field] ?? null) !== $report[$field]) {
+            throw new InvalidArgumentException('basis_mismatch');
+        }
+    }
+    if (($basis['currency'] ?? null) !== 'HUF' || ($basis['policy'] ?? null) !== 'demo-v1'
+        || ($basis['fx'] ?? null) !== 'same-currency') {
+        throw new InvalidArgumentException('unsupported_finance_policy');
+    }
+    $seen = $events = $owners = [];
+    foreach ($basis['events'] as $e) {
+        if (!is_array($e) || !sharity_report_id($e['id'] ?? null) || !sharity_report_id($e['funder'] ?? null)
+            || !is_int($e['revision'] ?? null) || $e['revision'] < 1 || !is_int($e['amount'] ?? null)
+            || $e['amount'] < 0 || ($e['verified'] ?? null) !== true
+            || !in_array($e['kind'] ?? null, ['cash', 'in_kind'], true)
+            || ($e['kind'] === 'in_kind' && ($e['valued'] ?? null) !== true)) {
+            throw new InvalidArgumentException('unverified_event');
+        }
+        foreach (['ngo','program','observation','scope','period','currency','policy','fx'] as $field) {
+            if (($e[$field] ?? null) !== $basis[$field]) {
+                throw new InvalidArgumentException('event_mismatch');
+            }
+        }
+        $id = $e['id'];
+        $rev = $e['revision'];
+        $owner = [$e['funder'], $e['kind']];
+        if (isset($owners[$id]) && $owners[$id] !== $owner) {
+            throw new InvalidArgumentException('changed_attribution');
+        }
+        $owners[$id] = $owner;
+        ksort($e);
+        if (isset($seen[$id][$rev]) && $seen[$id][$rev] !== $e) {
+            throw new InvalidArgumentException('event_revision_conflict');
+        }
+        $seen[$id][$rev] = $e;
+        if ($rev > ($events[$id]['revision'] ?? 0)) {
+            $events[$id] = $e;
+        }
+    }
+    ksort($events);
+    $parts = $revisions = $inputs = [];
+    $remaining = $basis['total'];
+    foreach ($events as $id => $e) {
+        if ($e['amount'] > $remaining) {
+            throw new InvalidArgumentException('overfunded');
+        }
+        $remaining -= $e['amount'];
+        $parts[$e['funder']] = ($parts[$e['funder']] ?? 0) + $e['amount'];
+        $revisions[$id] = $e['revision'];
+        $inputs[$id] = [$e['revision'], $e['funder'], $e['kind'], $e['amount'], $e['valued'] ?? null];
+    }
+    ksort($parts);
+    return ['total' => $basis['total'], 'parts' => $parts, 'events' => $revisions,
+        'events_digest' => hash('sha256', json_encode($inputs, JSON_THROW_ON_ERROR)),
+        'scope' => $basis['scope'], 'revision' => $basis['revision'],
+        'policy' => $basis['policy'], 'currency' => $basis['currency'], 'fx' => $basis['fx']];
+}
+
+// Internal result only. Every numerical ratio remains a fraction until display.
+function sharity_report_calculate(array $report, array $basis, string $definition, int $version): array
+{
+    if ($version !== 1 || !in_array($definition, ['demo.delivery', 'demo.people'], true)) {
+        throw new InvalidArgumentException('unknown_definition');
+    }
+    $receipt = sharity_report_receipt($report);
+    $field = $definition === 'demo.delivery' ? 'delivered' : 'people';
+    $fact = $report['facts'][$field] ?? null;
+    $out = [
+        'definition' => $definition, 'version' => $version, 'formula_revision' => 1,
+        'ngo' => $report['ngo'], 'program' => $report['program'],
+        'report' => $report['id'], 'revision' => $report['revision'], 'observation' => $report['observation'],
+        'period' => $report['period'], 'value' => $fact['value'] ?? null, 'unit' => $fact['unit'] ?? null,
+        'source_field' => $field, 'checked_receipt' => $field === 'delivered' ? $receipt : null,
+        'transfer_rate' => null, 'rate_reason' => null, 'finance' => null, 'allocation' => null, 'reason' => null,
+    ];
+    $rescued = $report['facts']['rescued']['value'] ?? null;
+    if ($field === 'delivered' && $fact !== null && $rescued > 0) {
+        $out['transfer_rate'] = [$fact['value'], $rescued];
+    } elseif ($field === 'delivered') {
+        $out['rate_reason'] = $fact === null ? 'missing_delivery' : ($rescued === null ? 'missing_rescued' : 'zero_denominator');
+    }
+    try {
+        $finance = sharity_report_costs($report, $basis);
+        $out['finance'] = $finance;
+        if (!$fact) {
+            $out['reason'] = 'missing_observation';
+        } elseif ($field === 'people') {
+            $out['reason'] = 'not_divisible';
+        } elseif (!$receipt) {
+            $out['reason'] = 'missing_receipt';
+        } else {
+            $out['allocation'] = sharity_report_split($fact['value'], $finance['total'], $finance['parts']);
+        }
+    } catch (InvalidArgumentException $invalid) {
+        $out['reason'] = $invalid->getMessage();
+    } catch (OverflowException $overflow) {
+        $out['reason'] = 'arithmetic_overflow';
+    }
+    $out['calculation_id'] = hash('sha256', json_encode($out, JSON_THROW_ON_ERROR));
+    return $out;
+}
+
+// A batch is an entire active snapshot, not an incremental writer.
+function sharity_report_snapshot(array $jobs): array
+{
+    $active = $assigned = $observations = [];
+    foreach ($jobs as $job) {
+        $row = sharity_report_calculate($job['report'], $job['basis'], $job['definition'], $job['version']);
+        $obs = $row['observation'];
+        $key = $obs . '/' . $row['definition'];
+        if (isset($active[$key]) && $active[$key] !== $row) {
+            throw new InvalidArgumentException('duplicate_observation');
+        }
+        $active[$key] = $row;
+        $costs = $row['finance'];
+        if (!$costs) {
+            continue;
+        }
+        if (isset($observations[$obs]) && $observations[$obs] !== $costs) {
+            throw new InvalidArgumentException('mixed_cost_scope');
+        }
+        $observations[$obs] = $costs;
+        foreach ($costs['events'] as $id => $revision) {
+            if (isset($assigned[$id]) && $assigned[$id] !== $obs) {
+                throw new InvalidArgumentException('reused_economic_event');
+            }
+            $assigned[$id] = $obs;
+        }
+    }
+    return $active;
+}
+
+// report-review.php
+
+// Pure case transitions. An adapter, never a request body, supplies the authenticated actor
+// and the current revision, risk check, finance data and allowed recipient list.
+function sharity_report_actor(array $case, array $actor, string $role): bool
+{
+    return ($actor['active'] ?? null) === true && ($actor['role'] ?? null) === $role
+        && sharity_report_id($actor['id'] ?? null) && ($actor['ngo'] ?? null) === $case['report']['ngo'];
+}
+
+function sharity_report_start(array $report, array $actor, array $companies): array
+{
+    sharity_report_validate($report);
+    $case = ['report'=>$report, 'companies'=>$companies, 'state'=>'draft', 'version'=>1,
+        'history'=>[], 'approvals'=>[], 'calculation'=>null];
+    if (!sharity_report_actor($case, $actor, 'ngo') || $report['revision'] !== 1) {
+        throw new InvalidArgumentException('forbidden');
+    }
+    foreach ($companies as $id) {
+        if (!sharity_report_id($id)) throw new InvalidArgumentException('company');
+    }
+    return $case;
+}
+
+function sharity_report_step(array $case, array $actor, int $expected, string $action, array $input=[]): array
+{
+    $role = match ($action) {
+        'submit','approve','withdraw','correct' => 'ngo',
+        'screen' => 'check',
+        'resolve' => 'reviewer',
+        'calculate' => 'calculator',
+        default => throw new InvalidArgumentException('unknown_action'),
+    };
+    if (!sharity_report_actor($case, $actor, $role)) throw new InvalidArgumentException('forbidden');
+    if ($case['version'] !== $expected) throw new InvalidArgumentException('stale_case');
+    $r = $case['report'];
+    $state = $case['state'];
+    $audience = is_string($input['audience'] ?? null) ? $input['audience'] : '';
+    $reason = null;
+    switch ($action) {
+        case 'submit':
+            if ($state !== 'draft') throw new InvalidArgumentException('not_draft');
+            $case['state'] = 'submitted';
+            break;
+        case 'screen':
+            if ($state !== 'submitted') throw new InvalidArgumentException('not_submitted');
+            $reason = $input['decision'] ?? null;
+            $case['state'] = match ($reason) {
+                'clear' => 'ready',
+                'privacy', 'inconsistent', 'rights' => 'review',
+                default => throw new InvalidArgumentException('incomplete_check'),
+            };
+            break;
+        case 'resolve':
+            if ($state !== 'review') throw new InvalidArgumentException('not_in_review');
+            $reason = $input['decision'] ?? null;
+            $case['state'] = match ($reason) {
+                'false_alarm' => 'ready',
+                'needs_correction' => 'changes_requested',
+                default => throw new InvalidArgumentException('review_decision'),
+            };
+            break;
+        case 'calculate':
+            if ($state !== 'ready') throw new InvalidArgumentException('not_ready');
+            $calc = sharity_report_calculate($r, $input['basis'] ?? [], 'demo.delivery', 1);
+            $case['calculation'] = $calc;
+            break;
+        case 'approve':
+            if ($state !== 'ready') throw new InvalidArgumentException('not_ready');
+            if ($audience !== 'public' && (!is_string($audience) || !str_starts_with($audience, 'company:')
+                || !in_array(substr($audience, 8), $case['companies'], true))) {
+                throw new InvalidArgumentException('audience');
+            }
+            $digest = sharity_report_fingerprint($r, $audience);
+            if (($input['reviewed_digest'] ?? null) !== $digest) throw new InvalidArgumentException('preview_changed');
+            $case['approvals'][$audience] = ['active'=>true, 'review'=>'clear', 'ngo'=>$r['ngo'],
+                'audience'=>$audience, 'digest'=>$digest];
+            break;
+        case 'withdraw':
+            if (!isset($case['approvals'][$audience])) throw new InvalidArgumentException('unknown_release');
+            $case['approvals'][$audience]['active'] = false;
+            break;
+        case 'correct':
+            $next = $input['report'] ?? [];
+            sharity_report_validate($next);
+            foreach (['id','ngo','program','period','observation'] as $binding) {
+                if ($r[$binding] !== $next[$binding]) throw new InvalidArgumentException('binding_changed');
+            }
+            if ($next['revision'] !== $r['revision'] + 1) throw new InvalidArgumentException('revision');
+            $case['report'] = $next;
+            $case['state'] = 'draft';
+            $case['approvals'] = [];
+            $case['calculation'] = null;
+            break;
+    }
+    $case['version']++;
+    $case['history'][] = ['version'=>$case['version'], 'revision'=>$case['report']['revision'],
+        'actor'=>$actor['id'], 'role'=>$role, 'action'=>$action, 'decision'=>$reason,
+        'audience'=>in_array($action, ['approve','withdraw'], true) ? $audience : null,
+        'state'=>$case['state'], 'calculation_id'=>$case['calculation']['calculation_id'] ?? null,
+        'digest'=>$case['approvals'][$audience]['digest'] ?? null];
+    return $case;
+}
+
+function sharity_report_view(array $case, array $actor): ?array
+{
+    $r = $case['report'];
+    if (sharity_report_actor($case, $actor, 'reviewer')) {
+        return ['state'=>$case['state'], 'history'=>$case['history'], 'calculation'=>$case['calculation']];
+    }
+    if (sharity_report_actor($case, $actor, 'ngo')) {
+        return ['state'=>$case['state'], 'version'=>$case['version'], 'facts'=>$r['facts']];
+    }
+    if ($case['state'] !== 'ready') return null;
+    if ($actor === []) {
+        $audience = 'public';
+    } elseif (sharity_report_actor($case, $actor, 'company') && ($actor['designated'] ?? null) === true
+        && in_array($actor['company'] ?? null, $case['companies'], true)
+        && ($actor['period'] ?? null) === $r['period'] && ($actor['program'] ?? null) === $r['program']) {
+        $audience = 'company:' . $actor['company'];
+    } else {
+        return null;
+    }
+    return sharity_report_release($r, $audience, $case['approvals'][$audience] ?? []);
+}
+
+// report-store.php
+
+function sharity_ngo_report_table(): string
+{
+    global $wpdb;
+    return $wpdb->prefix . 'sharity_ngo_report_cases';
+}
+
+function sharity_ngo_report_stage_database(mixed $value): bool
+{
+    return is_string($value)
+        && preg_match('/\A(?:test_sharity_ngo_report|sharityh_ngo_report_stage)(?:_[a-z0-9]+)*\z/', $value) === 1;
+}
+
+function sharity_ngo_report_require_stage_database(mysqli $db, string $database): void
+{
+    if (!sharity_ngo_report_stage_database($database)
+        || ($db->query('SELECT DATABASE()')->fetch_row()[0] ?? null) !== $database) {
+        throw new RuntimeException('Report stage database mismatch.');
+    }
+}
+
+function sharity_ngo_report_schema(string $database): void
+{
+    $db = sharity_ngo_admin_advice_db();
+    sharity_ngo_report_require_stage_database($db, $database);
+    $table = sharity_ngo_report_table();
+    if (!$db->query("CREATE TABLE IF NOT EXISTS {$table} (
+        ngo_id bigint unsigned NOT NULL,
+        representation_id bigint unsigned NOT NULL,
+        grant_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        report_id char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        create_digest char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        period char(7) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        narrative text NOT NULL,
+        version int unsigned NOT NULL,
+        state enum('draft','submitted') NOT NULL,
+        created_at datetime NOT NULL,
+        submitted_at datetime NULL,
+        PRIMARY KEY (ngo_id, representation_id, grant_hash, report_id),
+        KEY recent (ngo_id, representation_id, grant_hash, created_at, report_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
+        throw new RuntimeException('Report schema unavailable.');
+    }
+    sharity_ngo_admin_advice_check_engines($db, [$table]);
+    $columns = sharity_ngo_admin_advice_rows($db, "SHOW FULL COLUMNS FROM {$table}");
+    $expected = [
+        'ngo_id' => ['bigint unsigned', 'NO'], 'representation_id' => ['bigint unsigned', 'NO'],
+        'grant_hash' => ['char(64)', 'NO'], 'report_id' => ['char(32)', 'NO'],
+        'create_digest' => ['char(64)', 'NO'], 'period' => ['char(7)', 'NO'], 'narrative' => ['text', 'NO'],
+        'version' => ['int unsigned', 'NO'], 'state' => ["enum('draft','submitted')", 'NO'],
+        'created_at' => ['datetime', 'NO'], 'submitted_at' => ['datetime', 'YES'],
+    ];
+    $actual = [];
+    foreach ($columns as $column) {
+        $type = preg_replace('/^(bigint|int)\(\d+\)/', '$1', $column['Type']);
+        $actual[$column['Field']] = [$type, $column['Null']];
+        if (in_array($column['Field'], ['grant_hash', 'report_id', 'create_digest', 'period'], true)
+            && $column['Collation'] !== 'ascii_bin') {
+            throw new RuntimeException('Unexpected report identifier collation.');
+        }
+    }
+    if ($actual !== $expected) {
+        throw new RuntimeException('Unexpected report columns.');
+    }
+    $keys = sharity_ngo_admin_advice_rows($db, "SHOW INDEX FROM {$table} WHERE Non_unique = 0");
+    usort($keys, static fn(array $a, array $b) => (int) $a['Seq_in_index'] <=> (int) $b['Seq_in_index']);
+    if (array_column($keys, 'Key_name') !== array_fill(0, 4, 'PRIMARY')
+        || array_column($keys, 'Column_name') !== ['ngo_id', 'representation_id', 'grant_hash', 'report_id']
+        || array_filter($keys, static fn(array $row) => $row['Sub_part'] !== null)) {
+        throw new RuntimeException('Report schema does not enforce the scope key.');
+    }
+}
+
+function sharity_ngo_report_read_row(mysqli $db, array $scope, string $id): ?array
+{
+    $table = sharity_ngo_report_table();
+    return sharity_ngo_admin_advice_rows($db,
+        "SELECT report_id, create_digest, period, narrative, version, state, created_at, submitted_at
+         FROM {$table} WHERE ngo_id = ? AND representation_id = ? AND grant_hash = ? AND report_id = ? FOR UPDATE",
+        [...$scope, $id])[0] ?? null;
+}
+
+function sharity_ngo_report_project(array $row, bool $detail): array
+{
+    $fields = ['report_id', 'period', 'version', 'state', 'created_at', 'submitted_at'];
+    if ($detail) {
+        $fields[] = 'narrative';
+    }
+    $view = array_intersect_key($row, array_flip($fields));
+    $view['version'] = (int) $view['version'];
+    return $view;
+}
+
+function sharity_ngo_report_list(mysqli $db, array $scope): array
+{
+    $table = sharity_ngo_report_table();
+    $rows = sharity_ngo_admin_advice_rows($db,
+        "SELECT report_id, period, version, state, created_at, submitted_at FROM {$table}
+         WHERE ngo_id = ? AND representation_id = ? AND grant_hash = ?
+         ORDER BY created_at DESC, report_id DESC LIMIT 51", $scope);
+    return ['reports' => array_map(static fn(array $row) => sharity_ngo_report_project($row, false), array_slice($rows, 0, 50)),
+        'has_more' => count($rows) > 50];
+}
+
+function sharity_ngo_report_create_row(mysqli $db, array $scope, array $draft, int $expires): WP_REST_Response
+{
+    $id = $draft['report_id'];
+    $digest = hash('sha256', json_encode([$draft['period'], $draft['narrative']], JSON_THROW_ON_ERROR));
+    $row = sharity_ngo_report_read_row($db, $scope, $id);
+    if ($expires <= time()) {
+        return sharity_ngo_admin_error('unauthorized', 401);
+    }
+    if ($row !== null) {
+        return hash_equals($row['create_digest'], $digest)
+            ? sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_project($row, true)])
+            : sharity_ngo_admin_error('request_conflict', 409);
+    }
+    $table = sharity_ngo_report_table();
+    sharity_ngo_admin_advice_query($db,
+        "INSERT INTO {$table} (ngo_id, representation_id, grant_hash, report_id, create_digest, period,
+            narrative, version, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'draft', UTC_TIMESTAMP())",
+        [...$scope, $id, $digest, $draft['period'], $draft['narrative']]);
+    $row = sharity_ngo_report_read_row($db, $scope, $id);
+    if ($row === null) {
+        throw new RuntimeException('Inserted report unavailable.');
+    }
+    return sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_project($row, true)], 201);
+}
+
+function sharity_ngo_report_change(mysqli $db, array $scope, array $current, string $operation, array $input): WP_REST_Response
+{
+    if ($current['state'] !== 'draft' || (int) $current['version'] !== $input['version']) {
+        return sharity_ngo_admin_error('report_conflict', 409);
+    }
+    if ($operation === 'submit' && trim($current['narrative']) === '') {
+        return sharity_ngo_admin_error('report_incomplete', 422);
+    }
+    $table = sharity_ngo_report_table();
+    $keys = [...$scope, $current['report_id'], $input['version']];
+    $condition = "WHERE ngo_id = ? AND representation_id = ? AND grant_hash = ? AND report_id = ?
+        AND version = ? AND state = 'draft'";
+    $update = $operation === 'submit'
+        ? sharity_ngo_admin_advice_query($db, "UPDATE {$table} SET state = 'submitted', version = version + 1,
+            submitted_at = UTC_TIMESTAMP() {$condition}", $keys)
+        : sharity_ngo_admin_advice_query($db, "UPDATE {$table} SET period = ?, narrative = ?, version = version + 1
+            {$condition}", [$input['period'], $input['narrative'], ...$keys]);
+    if ($update->affected_rows !== 1) {
+        return sharity_ngo_admin_error('report_conflict', 409);
+    }
+    $updated = sharity_ngo_report_read_row($db, $scope, $current['report_id']);
+    if ($updated === null) {
+        throw new RuntimeException('Updated report unavailable.');
+    }
+    return sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_project($updated, true)]);
+}
+
+// report-routes.php
+
+function sharity_ngo_report_stage_config(): ?array
+{
+    $raw = get_option('sharity_ngo_report_stage', []);
+    if (!is_array($raw) || !sharity_ngo_report_stage_database($raw['database'] ?? null)
+        || !defined('DB_NAME') || DB_NAME !== $raw['database']
+        || get_option('sharity_ngo_admin_representation_enabled') !== 'pilot') {
+        return null;
+    }
+    $config = sharity_ngo_admin_advice_normalize_config($raw, 'pilot', 'report_stage');
+    return $config === null ? null : $config + ['database' => $raw['database']];
+}
+
+function sharity_ngo_report_payload(WP_REST_Request $request, string $operation): ?array
+{
+    if (!in_array($operation, ['create', 'edit', 'submit'], true)) {
+        return [];
+    }
+    if (strlen($request->get_body()) > 8192
+        || preg_match('/\Aapplication\/json(?:\s*;|\z)/i', (string) $request->get_header('content-type')) !== 1) {
+        return null;
+    }
+    $input = json_decode($request->get_body(), true, 4);
+    if (!is_array($input)) {
+        return null;
+    }
+    $keys = match ($operation) {
+        'create' => ['narrative', 'period', 'report_id'],
+        'edit' => ['narrative', 'period', 'version'],
+        'submit' => ['version'],
+    };
+    ksort($input);
+    if (array_keys($input) !== $keys) {
+        return null;
+    }
+    if ($operation === 'create'
+        && (!is_string($input['report_id']) || preg_match('/\A[a-f0-9]{32}\z/', $input['report_id']) !== 1)) {
+        return null;
+    }
+    if ($operation !== 'create' && (!is_int($input['version']) || $input['version'] < 1 || $input['version'] >= 4294967295)) {
+        return null;
+    }
+    if ($operation !== 'submit') {
+        if (!sharity_report_period($input['period']) || !is_string($input['narrative']) || strlen($input['narrative']) > 4000
+            || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $input['narrative']) !== 0) {
+            return null;
+        }
+        $input['narrative'] = trim(str_replace(["\r\n", "\r"], "\n", $input['narrative']));
+    }
+    return $input;
+}
+
+function sharity_ngo_report_route(WP_REST_Request $request, string $operation): WP_REST_Response
+{
+    $config = sharity_ngo_report_stage_config();
+    if ($config === null) {
+        return sharity_ngo_admin_error('report_not_found', 404);
+    }
+    try {
+        $db = sharity_ngo_admin_advice_db();
+        sharity_ngo_report_require_stage_database($db, $config['database']);
+    } catch (Throwable $failure) {
+        return sharity_ngo_admin_error('report_unavailable', 503);
+    }
+    $session = sharity_ngo_admin_owner_session($request);
+    if ($session instanceof WP_REST_Response) {
+        return $session;
+    }
+    if (!is_string($session['pseudo_id'] ?? null)
+        || !is_string($session['session_hash'] ?? null)
+        || !is_string($session['expires_at_utc'] ?? null)
+        || !is_callable(['ImpactShop_Sharity_Web_Session', 'owner_grant_active'])
+        || !function_exists('impactshop_identity_owner_grant_table')) {
+        return sharity_ngo_admin_error('report_unavailable', 503);
+    }
+    try {
+        global $wpdb;
+        if ($db !== $wpdb->dbh) {
+            throw new RuntimeException('Report database connection changed during authentication.');
+        }
+        $authTable = $wpdb->prefix . 'impact_sharity_web_sessions';
+        $tables = sharity_ngo_admin_advice_tables();
+        sharity_ngo_admin_advice_check_engines($db, [
+            sharity_ngo_report_table(), $tables['representation'], $tables['catalog'],
+            impactshop_identity_owner_grant_table(), $authTable,
+        ]);
+        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $authTable): WP_REST_Response {
+            global $wpdb;
+            $thread = $db->thread_id;
+            $active = ImpactShop_Sharity_Web_Session::owner_grant_active($session['owner_grant_hash'], $session['pseudo_id'], true);
+            if ($active === null || $db !== $wpdb->dbh || $thread !== $db->thread_id) {
+                throw new RuntimeException('Report grant cannot be verified in this transaction.');
+            }
+            if (!$active || !sharity_ngo_admin_advice_rows($db,
+                "SELECT session_hash FROM {$authTable} WHERE session_hash = ? AND subject_ref = ? AND owner_grant_hash = ?
+                 AND status = 'active' AND expires_at_utc > UTC_TIMESTAMP() AND ? > UTC_TIMESTAMP() FOR UPDATE",
+                [$session['session_hash'], $session['subject_ref'], $session['owner_grant_hash'], $session['expires_at_utc']])) {
+                return sharity_ngo_admin_error('unauthorized', 401);
+            }
+            $params = $request->get_url_params();
+            $scope = sharity_ngo_admin_advice_scope($db, $config['participants'], $session);
+            if ($scope === null || ($operation !== 'scope' && (string) $scope['ngo_id'] !== ($params['ngo_id'] ?? null))) {
+                return sharity_ngo_admin_error('report_not_found', 404);
+            }
+            $expires = strtotime($session['expires_at_utc'] . ' UTC');
+            if ($expires === false || $expires <= time()) {
+                return sharity_ngo_admin_error('unauthorized', 401);
+            }
+            if ($operation === 'scope') {
+                return sharity_ngo_admin_response(['ok' => true, 'ngo_id' => $scope['ngo_id'], 'mode' => 'report_stage']);
+            }
+            $keys = [$scope['ngo_id'], $scope['representation_id'], $scope['grant_hash']];
+            if ($operation === 'list') {
+                return sharity_ngo_admin_response(['ok' => true] + sharity_ngo_report_list($db, $keys));
+            }
+            $input = sharity_ngo_report_payload($request, $operation);
+            if ($input === null) {
+                return sharity_ngo_admin_error('invalid_report', 422);
+            }
+            if ($operation === 'create') {
+                return sharity_ngo_report_create_row($db, $keys, $input, $expires);
+            }
+            $row = sharity_ngo_report_read_row($db, $keys, $params['report_id']);
+            if ($row === null) {
+                return sharity_ngo_admin_error('report_not_found', 404);
+            }
+            if ($expires <= time()) {
+                return sharity_ngo_admin_error('unauthorized', 401);
+            }
+            return $operation === 'read'
+                ? sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_project($row, true)])
+                : sharity_ngo_report_change($db, $keys, $row, $operation, $input);
+        });
+    } catch (Throwable $failure) {
+        return sharity_ngo_admin_error('report_unavailable', 503);
+    }
+}
+
+add_action('rest_api_init', static function (): void {
+    if (sharity_ngo_report_stage_config() === null) {
+        return;
+    }
+    $base = '/ngo-admin/reports';
+    $collection = $base . '/(?P<ngo_id>[1-9][0-9]*)/cases';
+    $detail = $collection . '/(?P<report_id>[a-f0-9]{32})';
+    foreach ([
+        $base => ['GET' => 'scope'],
+        $collection => ['GET' => 'list', 'POST' => 'create'],
+        $detail => ['GET' => 'read', 'PATCH' => 'edit'],
+        $detail . '/submit' => ['POST' => 'submit'],
+    ] as $route => $methods) {
+        $handlers = [];
+        foreach ($methods as $method => $operation) {
+            $handlers[] = ['methods' => $method, 'permission_callback' => '__return_true',
+                'callback' => static fn(WP_REST_Request $request) => sharity_ngo_report_route($request, $operation)];
+        }
+        register_rest_route('sharity/v1', $route, $handlers);
+    }
+});
+
+if (defined('WP_CLI') && WP_CLI) {
+    WP_CLI::add_command('sharity ngo-admin report-stage-schema', static function (array $args, array $options): void {
+        if (count($args) !== 1 || !isset($options['apply']) || !sharity_ngo_report_stage_database($args[0])) {
+            WP_CLI::error('Add meg az elkülönített riport tesztadatbázis nevét és a --apply kapcsolót.');
+        }
+        sharity_ngo_report_schema($args[0]);
+        WP_CLI::success('Az elkülönített beszámolótár sémája ellenőrizve.');
+    }, ['synopsis' => '<database> [--apply]']);
+}
