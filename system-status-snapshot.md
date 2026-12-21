@@ -1,3 +1,7 @@
+## 2026-12-21 — Vendég Shopping NGO-lista
+
+A WordPress forrásjelölt és a célzott helyi próba elkészült. A BFF integráció, a staging és az éles elfogadás függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-shopping-selectable-ngos.md).
+
 ## 2026-12-21 — Curling Egylet és az App Card neve
 
 Az Egylet aktív a közös katalógusban. A vásárlási, Feladatok és közös alap adatforrása, valamint a Card címtára azonos szervezetet ad vissza. A természetesen frissült App-kártya eltérő neve reprodukálható. A javítás az élő adatforrás kanonikus nevét vetíti a kártyára. A forrásjelölt izolált próbája elkészült, a kiadás és a Web Card nyilvános ellenőrzése függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-canonical-name.md).

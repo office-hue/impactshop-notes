@@ -589,6 +589,72 @@ function impactshop_shopping_ngos($request)
     ]], 200);
 }
 
+/** Public shopping choices from one catalogue read, with no identity or sync. */
+function impactshop_shopping_selectable_ngos(): WP_REST_Response
+{
+    global $wpdb;
+    $unavailable = static function (): WP_REST_Response {
+        return impactshop_sharity_affiliate_private_response(['ok' => false, 'error' => 'catalog_unavailable'], 503);
+    };
+
+    if (!defined('IMPACTSHOP_VB2026_NGO_CAMPAIGN_KEY') || IMPACTSHOP_VB2026_NGO_CAMPAIGN_KEY !== 'vb2026') {
+        return $unavailable();
+    }
+
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT c.sharity_ngo_id, c.slug, c.name, UNIX_TIMESTAMP() AS source_epoch
+         FROM {$wpdb->prefix}sharity_ngo_catalog c
+         INNER JOIN {$wpdb->prefix}sharity_ngo_campaign_flags f ON f.sharity_ngo_id = c.sharity_ngo_id
+         WHERE f.campaign_key = %s AND f.campaign_state = 'active'
+           AND c.is_active = 1 AND f.allow_public_listing = 1 AND f.allow_user_selection = 1
+         ORDER BY c.sharity_ngo_id ASC
+         LIMIT 10001",
+        IMPACTSHOP_VB2026_NGO_CAMPAIGN_KEY
+    ), ARRAY_A);
+    if ($wpdb->last_error !== '' || !is_array($rows) || $rows === [] || count($rows) > 10000) {
+        return $unavailable();
+    }
+
+    $sourceEpoch = (string) ($rows[0]['source_epoch'] ?? '');
+    if (preg_match('/^[1-9][0-9]{0,9}$/D', $sourceEpoch) !== 1) {
+        return $unavailable();
+    }
+
+    $ngos = [];
+    $ids = [];
+    $slugs = [];
+    foreach ($rows as $row) {
+        $id = (string) ($row['sharity_ngo_id'] ?? '');
+        $name = $row['name'] ?? null;
+        $slug = $row['slug'] ?? null;
+        if ((string) ($row['source_epoch'] ?? '') !== $sourceEpoch
+            || preg_match('/^[1-9][0-9]{0,9}$/D', $id) !== 1
+            || !impactshop_shopping_valid_ngo_slug($slug)
+            || !is_string($name) || trim($name) === '' || preg_match('//u', $name) !== 1
+            || isset($ids[$id]) || isset($slugs[$slug])) {
+            return $unavailable();
+        }
+
+        $ids[$id] = true;
+        $slugs[$slug] = true;
+        $ngos[] = [
+            'ngoId' => $id,
+            'name' => $name,
+            'slug' => $slug,
+            'active' => true,
+            'public' => true,
+            'selectable' => true,
+        ];
+    }
+
+    return impactshop_sharity_affiliate_private_response([
+        'schemaVersion' => 1,
+        'sourceAt' => gmdate('Y-m-d\TH:i:s\Z', (int) $sourceEpoch),
+        'validUntil' => gmdate('Y-m-d\TH:i:s\Z', (int) $sourceEpoch + 300),
+        'ngos' => $ngos,
+    ], 200);
+}
+
 /** Exact supported base only: no short links, extra parameters or lossy product query parsing. */
 function impactshop_shopping_dognet_binding($shop, $merchantUrl)
 {
@@ -977,6 +1043,11 @@ if (defined('WP_CLI') && WP_CLI) {
 function impactshop_sharity_affiliate_register_routes()
 {
     register_rest_route('sharity/v1', '/shopping/ngos', ['methods'=>'GET', 'callback'=>'impactshop_shopping_ngos', 'permission_callback'=>'__return_true']);
+    register_rest_route('sharity/v1', '/shopping/selectable-ngos', [
+        'methods' => 'GET',
+        'callback' => 'impactshop_shopping_selectable_ngos',
+        'permission_callback' => '__return_true',
+    ]);
     register_rest_route('sharity/v1', '/shopping/dognet-activate', ['methods'=>'POST', 'callback'=>'impactshop_shopping_dognet_activate', 'permission_callback'=>'__return_true']);
     register_rest_route('sharity/v1', '/shopping/tradetracker-activate', ['methods'=>'POST', 'callback'=>'impactshop_shopping_tt_activate', 'permission_callback'=>'__return_true']);
     register_rest_route('sharity/v1', '/shopping/cj-intent', [

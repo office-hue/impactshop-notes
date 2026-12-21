@@ -1,3 +1,7 @@
+## 2026-12-21 — Vendég Shopping NGO-lista
+
+A vendég Shopping választó forrása a WordPress kanonikus jogosultságait egyetlen SELECT-ből adja. A fiókos aktiválás a meglévő előírások szerint működik. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-shopping-selectable-ngos.md).
+
 ## 2026-12-21 — Hivatalos név az operátori új NGO-kártyán
 
 A Card az aktív operátori rekord hivatalos nevét jeleníti meg a természetes előállításkor és a meglévő gyorsítótár olvasásakor. Az eltárolt időpontok és támogatási adatok megmaradnak. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-canonical-name.md).
