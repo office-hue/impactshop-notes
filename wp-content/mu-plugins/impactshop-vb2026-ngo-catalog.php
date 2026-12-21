@@ -1588,7 +1588,9 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
                 'updated_at' => $now,
             ];
         $taxNumber = trim((string) ($row['Adószám'] ?? ''));
-        $batch[] = [$data, $flag, preg_replace('/[\s-]+/u', '', $taxNumber) ?? ''];
+        $taxNumber = preg_replace('/[\s-]+/u', '', $taxNumber) ?? '';
+        $taxCore = preg_match('/^[0-9]{8}(?:[0-9]{3})?$/D', $taxNumber) ? substr($taxNumber, 0, 8) : null;
+        $batch[] = [$data, $flag, $taxCore];
     }
 
     $db = $wpdb->dbh;
@@ -1670,7 +1672,7 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
                 }
                 $ids[$entry['ngo_id']] = $slugs[$entry['slug']] = $names[$key] = true;
                 if ($manual) {
-                    $entry['taxNumber'] = $tax[1];
+                    $entry['taxCore'] = substr($tax[1], 0, 8);
                     $entry['siteKey'] = impactshop_vb2026_enrollment_site_key($entry['website_url']);
                 }
                 $reserved[] = $entry;
@@ -1678,7 +1680,7 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
         }
         // Reservation/ID checks cover EVERY input, including historical rejected rows.
         $seenIds = $bySlug = [];
-        foreach ($batch as [$data, , $taxNumber]) {
+        foreach ($batch as [$data, , $taxCore]) {
             $id = $data['sharity_ngo_id']; $slug = $data['slug'];
             if ($id < 1 || $id > 2147482647 || isset($seenIds[$id])) {
                 throw new RuntimeException('catalog_batch_identity_conflict');
@@ -1687,7 +1689,7 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
             $bySlug[$slug][] = $id;
             foreach ($reserved as $entry) {
                 if ($id === $entry['ngo_id'] || $slug === $entry['slug']
-                    || (isset($entry['taxNumber']) && $taxNumber === $entry['taxNumber'])
+                    || (isset($entry['taxCore']) && $taxCore === $entry['taxCore'])
                     || (isset($entry['siteKey']) && $entry['siteKey'] === impactshop_vb2026_enrollment_site_key($data['website_url'] ?? ''))
                     || impactshop_vb2026_name_key($data['name']) === impactshop_vb2026_name_key($entry['name'])) {
                     throw new RuntimeException('catalog_reserved_identity_conflict_id_' . $id);

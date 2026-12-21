@@ -428,6 +428,16 @@ foreach (['csv'=>$manualCsv,'directory'=>$manualDirectory,'cardHistory'=>$manual
     $manualInput[$kind] = ['path'=>$path,'sha256'=>hash_file('sha256',$path)];
 }
 $manual = new SharityNgoCatalogEnrollment($db, 'jysk_sandbox', 'jysk_enroll_', $fixtureEndpoint);
+$oldTaxInput = $manualInput;
+$historicalCsv = $base . '/manual-historical-tax.csv';
+foreach (['99000000-2-99','99000000'] as $historicalTax) {
+    file_put_contents($historicalCsv, $manualCsvBytes . "2025,Independent Historical Name,Aktív,$historicalTax\n");
+    $oldTaxInput['csv'] = ['path'=>$historicalCsv,'sha256'=>hash_file('sha256',$historicalCsv)];
+    blocked(fn()=>$manual->plan($oldTaxInput), 'organization_identity_already_present');
+}
+file_put_contents($historicalCsv, $manualCsvBytes . "2025,Independent Historical Name,Aktív,99000000X\n");
+$oldTaxInput['csv'] = ['path'=>$historicalCsv,'sha256'=>hash_file('sha256',$historicalCsv)];
+check($manual->plan($oldTaxInput)['ngo_id'] > 0, 'malformed historical tax number does not create a match');
 $manualPlan = $manual->plan($manualInput);
 check($manual->plan($manualInput) === $manualPlan, 'ID and same preimage give deterministic plan');
 check($manual->status($manualPlan)['status'] === 'not-applied', 'planning is read-only');
@@ -489,6 +499,8 @@ foreach ([
     ['Azonosító'=>'2001','Név'=>'Fiktiv Koszikla Sport Egylet','Státusz'=>'Aktív'],
     ['Azonosító'=>'2002','Név'=>'Distinct Name','Státusz'=>'Aktív','Adószám'=>'99000000-1-99'],
     ['Azonosító'=>'2003','Név'=>'Different NGO','Státusz'=>'Aktív','Honlap'=>'https://www.koszikla.example/'],
+    ['Azonosító'=>'2004','Név'=>'Historical Tax Record','Státusz'=>'Aktív','Adószám'=>'99000000-2-99','Honlap'=>'https://historical.example'],
+    ['Azonosító'=>'2005','Név'=>'Historical Tax Core','Státusz'=>'Aktív','Adószám'=>'99000000','Honlap'=>'https://separate.example'],
 ] as $collision) {
     blocked(fn()=>impactshop_vb2026_upsert_catalog_rows([...$manualCsvRows,$collision], []),'catalog_reserved_identity_conflict');
     check($manualReader->status($manualPlan)['status'] === 'active', 'conflicting source does not change binding');
