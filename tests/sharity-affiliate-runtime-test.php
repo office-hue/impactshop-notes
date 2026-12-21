@@ -572,6 +572,91 @@ class ShoppingPurchaseFakeWpdb extends ImpactshopAffiliateFakeWpdb {
     }
     public function insert($t, $data) { $r=parent::insert($t,$data); return $this->race ? false : $r; }
 }
+class SelectableNgoFakeWpdb
+{
+    public $prefix = 'wp_';
+    public $last_error = '';
+    public $rows = [];
+    public $calls = [];
+
+    public function prepare($sql, $campaign)
+    {
+        $this->calls[] = ['prepare', $sql, $campaign];
+        return $sql;
+    }
+
+    public function get_results($sql, $format)
+    {
+        $this->calls[] = ['select', $sql, $format];
+        return $this->rows;
+    }
+}
+
+$route = $impactshopTestRoutes['sharity/v1/shopping/selectable-ngos'] ?? [];
+assert_true(($route['methods'] ?? null) === 'GET' && ($route['permission_callback'] ?? null) === '__return_true',
+    'public Shopping choices register an anonymous GET');
+$wpdb = new SelectableNgoFakeWpdb();
+$selectableNgos = $route['callback'];
+assert_true($selectableNgos()->get_status() === 503 && $wpdb->calls === [], 'missing campaign source fails before SELECT');
+define('IMPACTSHOP_VB2026_NGO_CAMPAIGN_KEY', 'vb2026');
+$firstNgo = ['sharity_ngo_id' => '7', 'slug' => 'civil-%c3%a1rviz', 'name' => 'Árvíz Civil', 'source_epoch' => '1700000000'];
+$secondNgo = ['sharity_ngo_id' => 42, 'slug' => 'second-ngo', 'name' => 'Second NGO', 'source_epoch' => 1700000000];
+$wpdb->rows = [$firstNgo, $secondNgo];
+$optionsBefore = $impactshopTestOptions;
+$zoneBefore = date_default_timezone_get();
+date_default_timezone_set('Europe/Budapest');
+$response = $selectableNgos(new ImpactshopAffiliateFakeRequest([], ['ngoId' => '999']));
+date_default_timezone_set($zoneBefore);
+assert_true($response->get_status() === 200 && $response->get_headers()['cache-control'] === 'private, no-store',
+    'anonymous public choices are no-store');
+assert_true($response->get_data() === [
+    'schemaVersion' => 1,
+    'sourceAt' => '2023-11-14T22:13:20Z',
+    'validUntil' => '2023-11-14T22:18:20Z',
+    'ngos' => [
+        ['ngoId' => '7', 'name' => 'Árvíz Civil', 'slug' => 'civil-%c3%a1rviz', 'active' => true, 'public' => true, 'selectable' => true],
+        ['ngoId' => '42', 'name' => 'Second NGO', 'slug' => 'second-ngo', 'active' => true, 'public' => true, 'selectable' => true],
+    ],
+], 'public response contains only the agreed DTO and UTC statement-time window');
+assert_true(count($wpdb->calls) === 2 && $wpdb->calls[0][0] === 'prepare' && $wpdb->calls[0][2] === 'vb2026'
+    && $wpdb->calls[1] === ['select', $wpdb->calls[0][1], ARRAY_A] && $impactshopTestOptions === $optionsBefore,
+    'public reader performs one SELECT with the fixed campaign and leaves options untouched');
+$selectableNgoSql = $wpdb->calls[0][1];
+foreach (['UNIX_TIMESTAMP()', 'FROM wp_sharity_ngo_catalog', 'INNER JOIN wp_sharity_ngo_campaign_flags',
+    'f.sharity_ngo_id = c.sharity_ngo_id', 'f.campaign_key = %s', "f.campaign_state = 'active'", 'c.is_active = 1',
+    'f.allow_public_listing = 1', 'f.allow_user_selection = 1', 'ORDER BY c.sharity_ngo_id ASC', 'LIMIT 10001'] as $required) {
+    assert_true(strpos($selectableNgoSql, $required) !== false, 'public SELECT requires ' . $required);
+}
+
+foreach ([
+    'empty source' => [],
+    'duplicate ID' => [$firstNgo, array_replace($secondNgo, ['sharity_ngo_id' => '7'])],
+    'duplicate slug' => [$firstNgo, array_replace($secondNgo, ['slug' => $firstNgo['slug']])],
+    'invalid ID' => [$firstNgo, array_replace($secondNgo, ['sharity_ngo_id' => '042'])],
+    'invalid slug' => [$firstNgo, array_replace($secondNgo, ['slug' => 'Bad-Slug'])],
+    'blank name' => [$firstNgo, array_replace($secondNgo, ['name' => ' '])],
+    'missing clock' => [$firstNgo, array_replace($secondNgo, ['source_epoch' => null])],
+    'invalid clock' => [array_replace($firstNgo, ['source_epoch' => '0'])],
+    'mixed clock' => [$firstNgo, array_replace($secondNgo, ['source_epoch' => 1700000001])],
+    'overflow' => array_fill(0, 10001, $firstNgo),
+] as $case => $rows) {
+    $wpdb->rows = $rows;
+    $result = $selectableNgos();
+    assert_true($result->get_status() === 503 && $result->get_data() === ['ok' => false, 'error' => 'catalog_unavailable']
+        && $result->get_headers()['cache-control'] === 'private, no-store', $case . ' fails without a partial result');
+}
+$wpdb->rows = [$firstNgo];
+$wpdb->last_error = 'fixture storage error';
+assert_true($selectableNgos()->get_status() === 503, 'database error fails even when a row is returned');
+$wpdb->last_error = '';
+$wpdb->rows = [];
+for ($id = 1; $id <= 10000; $id++) {
+    $wpdb->rows[] = array_replace($firstNgo, ['sharity_ngo_id' => (string) $id, 'slug' => 'fixture-' . $id]);
+}
+$result = $selectableNgos();
+assert_true($result->get_status() === 200 && count($result->get_data()['ngos']) === 10000, 'the full 10000 row limit is accepted');
+echo "public selectable NGO tests: PASS\n";
+
 $wpdb = new ShoppingPurchaseFakeWpdb();
 $impactshopTestOptions['impactshop_sharity_affiliate_runtime_enabled']='1';
 $impactshopTestOptions['impactshop_sharity_shopping_purchase_enabled']='1';
