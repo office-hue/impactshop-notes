@@ -1,3 +1,7 @@
+## 2026-12-21 — NGO Card hiányzó támogatási adat
+
+A megosztóoldal, a beágyazás és a PDF a szervezet nevét és támogatási útját megőrzi. Az elérhető támogatási adat és a tényleges nulla összeg külön ellenőrzést kapott. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-card-missing-support.md).
+
 ## 2026-12-21 — Egyedi NGO-felvétel a kanonikus katalógusba
 
 Az operátor az ellenőrzött szervezeti adatokhoz egy kanonikus ID-t foglal. A katalógus, a normál választási jelzők és a foglalás közös tranzakcióban készül. A CSV-import megőrzi a korábbi JYSK-foglalást és a saját operátori identitást. A Card a szervezeti adatokat ugyanahhoz a slughoz köti, és csak igazolt adományadatot jelenít meg. [Adatáram és felvételi szerződés](docs/dev-plans/ngo-catalog-registration-and-projection-2026-12-21.md).

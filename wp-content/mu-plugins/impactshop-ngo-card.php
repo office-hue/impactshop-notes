@@ -193,7 +193,7 @@ final class ImpactShop_NGO_Card_API
     private const OG_LOGO = 'sharity-logo.png';
     private const BADGE_WINDOW_DAYS = 30;
     private const FRONTEND_SCRIPT_HANDLE = 'impactshop-ngo-card-runtime';
-    private const FRONTEND_SCRIPT_VERSION = '20261104-api1';
+    private const FRONTEND_SCRIPT_VERSION = '20261221-api1';
     private const CHALLENGE_CACHE_PREFIX = 'impactshop_ngo_card_challenge_v1_';
     private const CHALLENGE_CACHE_TTL = 300;
     private const CHALLENGE_STALE_TTL = 900;
@@ -2403,6 +2403,10 @@ final class ImpactShop_NGO_Card_API
         $amountFormatted = $item['amount']['formatted'] ?? '';
         $amountHuf = $item['amount']['huf'] ?? null;
         $rank = (int) ($item['rank'] ?? 0);
+        $hasAmount = $amountFormatted !== '' || (is_int($amountHuf) && $amountHuf >= 0);
+        if ($hasAmount && $amountFormatted === '') {
+            $amountFormatted = impactshop_format_huf($amountHuf);
+        }
         $name = $item['name'] ?? $slug;
         $shareUrl = self::share_url($slug);
         $ctaUrl   = self::cta_url($slug, 'ngo-card-share');
@@ -2411,6 +2415,8 @@ final class ImpactShop_NGO_Card_API
             'hu' => [
                 'title' => '{name} — {amount} becsült támogatás',
                 'description' => 'A(z) {name} jelenleg #{rank} a Sharity toplistán, a becsült támogatás {amount}. Támogasd te is az Impact Shopban!',
+                'descriptionWithoutRank' => 'A(z) {name} becsült támogatása {amount}. Támogasd te is az Impact Shopban!',
+                'identityDescription' => '{name} – ismerd meg a szervezet munkáját, és támogasd az Impact Shopban!',
                 'shareTitle' => 'Támogasd {name} ügyét az Impact Shopban',
                 'message' => 'Segítek a(z) {name} ügyén: csatlakozz te is az Impact Shopban! {url}',
                 'amount' => 'Becsült támogatás',
@@ -2437,6 +2443,8 @@ final class ImpactShop_NGO_Card_API
             'en' => [
                 'title' => '{name} — {amount} estimated support',
                 'description' => '{name} is currently #{rank} on the Sharity leaderboard, with estimated support of {amount}. Support them through Impact Shop!',
+                'descriptionWithoutRank' => '{name} has estimated support of {amount}. Support them through Impact Shop!',
+                'identityDescription' => 'Learn about {name} and support them through Impact Shop.',
                 'shareTitle' => 'Support {name} through Impact Shop',
                 'message' => 'I support {name}: join me on Impact Shop! {url}',
                 'amount' => 'Estimated support',
@@ -2463,6 +2471,8 @@ final class ImpactShop_NGO_Card_API
             'de' => [
                 'title' => '{name} — {amount} geschätzte Unterstützung',
                 'description' => '{name} liegt derzeit auf Platz {rank} der Sharity-Rangliste, mit geschätzter Unterstützung von {amount}. Unterstütze die Organisation im Impact Shop!',
+                'descriptionWithoutRank' => 'Die geschätzte Unterstützung für {name} beträgt {amount}. Unterstütze die Organisation im Impact Shop!',
+                'identityDescription' => 'Lerne {name} kennen und unterstütze die Organisation im Impact Shop.',
                 'shareTitle' => 'Unterstütze {name} im Impact Shop',
                 'message' => 'Ich unterstütze {name}: Mach mit im Impact Shop! {url}',
                 'amount' => 'Geschätzte Unterstützung',
@@ -2489,6 +2499,8 @@ final class ImpactShop_NGO_Card_API
             'fr' => [
                 'title' => '{name} — {amount} de soutien estimé',
                 'description' => '{name} occupe la place {rank} du classement Sharity, avec un soutien estimé de {amount}. Soutenez cette organisation via Impact Shop !',
+                'descriptionWithoutRank' => 'Le soutien estimé pour {name} est de {amount}. Soutenez cette organisation via Impact Shop !',
+                'identityDescription' => 'Découvrez {name} et soutenez cette organisation via Impact Shop.',
                 'shareTitle' => 'Soutenez {name} via Impact Shop',
                 'message' => 'Je soutiens {name} : rejoignez-moi sur Impact Shop ! {url}',
                 'amount' => 'Soutien estimé',
@@ -2513,6 +2525,15 @@ final class ImpactShop_NGO_Card_API
                 'currencyNote' => 'Soutien estimé, pas un don comptabilisé ou versé. L’estimation HUF d’origine reste visible ; la conversion marquée ≈ est indicative.',
             ],
         ];
+        foreach ($copy as &$translation) {
+            if (!$hasAmount) {
+                $translation['title'] = $translation['shareTitle'];
+                $translation['description'] = $translation['identityDescription'];
+            } elseif ($rank <= 0) {
+                $translation['description'] = $translation['descriptionWithoutRank'];
+            }
+        }
+        unset($translation);
         // Parse raw query pairs: PHP's $_GET collapses repeated keys.
         $queryValues = [];
         foreach (explode('&', (string) (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_QUERY) ?? '')) as $pair) {
@@ -2903,10 +2924,12 @@ final class ImpactShop_NGO_Card_API
     <?php endif; ?>
     <h1 id="ngo-share-title"><?php echo esc_html($name); ?></h1>
     <p data-share-copy="description" aria-live="polite"><?php echo esc_html($description); ?></p>
-    <p class="impact-ngo-share__amount" aria-label="<?php echo esc_attr($t('amount')); ?>">
-      <strong data-ngo-estimate data-huf="<?php echo esc_attr(is_int($amountHuf) && $amountHuf >= 0 ? (string)$amountHuf : ''); ?>"><span data-ngo-original><?php echo esc_html($amountFormatted); ?></span><small data-ngo-converted hidden></small></strong>
-    </p>
-    <p class="impact-ngo-share__currency-note" data-share-copy="currencyNote"><?php echo esc_html($t('currencyNote')); ?></p>
+    <?php if ($hasAmount) : ?>
+      <p class="impact-ngo-share__amount" aria-label="<?php echo esc_attr($t('amount')); ?>">
+        <strong data-ngo-estimate data-huf="<?php echo esc_attr(is_int($amountHuf) && $amountHuf >= 0 ? (string)$amountHuf : ''); ?>"><span data-ngo-original><?php echo esc_html($amountFormatted); ?></span><small data-ngo-converted hidden></small></strong>
+      </p>
+      <p class="impact-ngo-share__currency-note" data-share-copy="currencyNote"><?php echo esc_html($t('currencyNote')); ?></p>
+    <?php endif; ?>
     <a class="impact-ngo-share__cta" href="<?php echo esc_url($ctaUrl); ?>" aria-label="<?php echo esc_attr($t('cta') . ' – ' . $name); ?>">
       <span data-share-copy="cta"><?php echo esc_html($t('cta')); ?></span>
     </a>
@@ -3017,7 +3040,7 @@ final class ImpactShop_NGO_Card_API
       document.title = t('title');
       ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]'].forEach(selector => document.querySelector(selector).content = t('description'));
       ['meta[property="og:title"]', 'meta[name="twitter:title"]'].forEach(selector => document.querySelector(selector).content = t('title'));
-      document.querySelector('.impact-ngo-share__amount').setAttribute('aria-label', t('amount'));
+      document.querySelector('.impact-ngo-share__amount')?.setAttribute('aria-label', t('amount'));
       document.querySelector('.impact-ngo-share__cta').setAttribute('aria-label', t('cta') + ' – ' + values['{name}']);
       shareMessage = t('message');
       shareData.title = t('shareTitle'); shareData.text = t('description');
@@ -3316,12 +3339,16 @@ final class ImpactShop_NGO_Card_API
 
         $title = sprintf('%s – QR kampány', $name);
         $locLabel = $locHash !== '' ? sprintf(__('Helyszín: %s', 'impactshop'), strtoupper($locHash)) : __('QR kampány', 'impactshop');
-        $description = sprintf(
-            __('A(z) %1$s jelenleg #%2$d a Sharity toplistán, eddig %3$s támogatás gyűlt össze. Támogasd te is az Impact Shopban!', 'impactshop'),
-            $name,
-            $rank,
-            $amount
-        );
+        $identityOnly = array_key_exists('amount', $item) && $item['amount'] === null
+            && array_key_exists('rank', $item) && $item['rank'] === null;
+        $description = $identityOnly
+            ? sprintf(__('Támogasd %s ügyét az Impact Shopban!', 'impactshop'), $name)
+            : sprintf(
+                __('A(z) %1$s jelenleg #%2$d a Sharity toplistán, eddig %3$s támogatás gyűlt össze. Támogasd te is az Impact Shopban!', 'impactshop'),
+                $name,
+                $rank,
+                $amount
+            );
 
         $canonicalArgs = ['ngo' => $slug];
         if ($locHash !== '') {
@@ -3614,8 +3641,10 @@ final class ImpactShop_NGO_Card_API
         <h1><?php echo esc_html($name); ?></h1>
         <div class="impact-wallet-landing__stats">
           <span><?php echo esc_html($locLabel); ?></span>
-          <span><?php echo esc_html(sprintf(__('Összegyűjtve: %s', 'impactshop'), $amount)); ?></span>
-          <span><?php echo esc_html(sprintf(__('Aktuális helyezés: #%d', 'impactshop'), $rank)); ?></span>
+          <?php if (!$identityOnly) : ?>
+            <span><?php echo esc_html(sprintf(__('Összegyűjtve: %s', 'impactshop'), $amount)); ?></span>
+            <span><?php echo esc_html(sprintf(__('Aktuális helyezés: #%d', 'impactshop'), $rank)); ?></span>
+          <?php endif; ?>
         </div>
         <?php if ($resetUrl !== '') : ?>
         <p class="impact-wallet-landing__current">

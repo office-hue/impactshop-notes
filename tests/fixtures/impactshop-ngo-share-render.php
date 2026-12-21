@@ -37,7 +37,10 @@ function apply_filters($hook, $value, ...$args) { return $value; }
 function trailingslashit($s) { return rtrim($s, '/') . '/'; }
 function sanitize_title($s) { return sanitize_key($s); }
 function __($s, ...$args) { return $s; }
+function esc_html__($s, ...$args) { return esc_html($s); }
 function esc_html_e($s, ...$args) { echo esc_html($s); }
+function esc_attr__($s, ...$args) { return esc_attr($s); }
+function rest_url(string $path): string { return home_url('/wp-json/' . $path); }
 function esc_textarea($s) { return esc_html($s); }
 function esc_url_raw($s) { return $s; }
 function esc_js($s) { return addslashes($s); }
@@ -57,5 +60,18 @@ if (($argv[5] ?? '') === 'fields') {
     }
     echo json_encode($result); exit;
 }
-if (isset($argv[5])) $item['amount']['huf'] = json_decode($argv[5], true);
-(new ReflectionMethod(ImpactShop_NGO_Card_API::class, 'render_share_template'))->invoke(null, $item);
+$amount = isset($argv[5]) ? json_decode($argv[5], true) : null;
+if ($amount === 'identity-only') {
+    $item['amount'] = null;
+    $item['rank'] = null;
+    unset($item['badge_status']);
+} elseif ($amount === 0) {
+    $item['amount'] = ['formatted' => '0 Ft', 'huf' => 0];
+} elseif (array_key_exists(5, $argv)) {
+    $item['amount']['huf'] = $amount;
+}
+if (($parts['path'] ?? '') === '/wallet/add/') {
+    (new ReflectionMethod(ImpactShop_NGO_Card_API::class, 'render_wallet_template'))->invoke(null, $item, 'fixture');
+} else {
+    (new ReflectionMethod(ImpactShop_NGO_Card_API::class, 'render_share_template'))->invoke(null, $item);
+}

@@ -34,7 +34,13 @@ async function fixture(query='', {blocked=false, stored, bar=true, width=375,huf
   if(req.isNavigationRequest()&&url.origin==='https://app.sharity.hu')return route.fulfill({contentType:'text/html; charset=utf-8',body:render(req.url(),{},bar,huf)});
   if(url.pathname.endsWith('/impactshop-ngo-card.js'))return route.fulfill({contentType:'application/javascript',body:runtime});
   if(url.pathname==='/wp-json/sharity-finance/v1/fx-quotes'){fxCalls++;return route.fulfill({status:fx?200:404,contentType:'application/json',body:JSON.stringify(fx)});}
-  if(url.pathname.startsWith('/wp-json/impact/v1/ngo-card/')){calls++;return route.fulfill({contentType:'application/json',body:JSON.stringify({...provider,amount:{...provider.amount,...(huf===undefined?{}:{huf})}})});}
+  if(url.pathname.startsWith('/wp-json/impact/v1/ngo-card/')){
+   calls++;
+   const data={...provider,amount:{...provider.amount,...(huf===undefined?{}:{huf})}};
+   if(huf==='identity-only'){data.amount=null;data.rank=null;}
+   if(huf===0)data.amount.formatted='0 Ft';
+   return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
+  }
   if(req.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>'});
   if(url.hostname==='fonts.googleapis.com')return route.fulfill({contentType:'text/css',body:''});
   escaped.push(req.url());return route.abort();
@@ -144,6 +150,85 @@ test('PHP share hero and downloaded card use the same dated reference, one cache
   if(language==='fr')await f.page.screenshot({path:resolve(root,'tmp/ngo-share-reference-fr.png'),fullPage:true});
   await finish(f);
  }
+});
+
+test('identity-only share keeps the NGO and CTA in all languages and omits unsupported statistics',async()=>{
+ const titles={
+  hu:`Támogasd ${name} ügyét az Impact Shopban`,
+  en:`Support ${name} through Impact Shop`,
+  de:`Unterstütze ${name} im Impact Shop`,
+  fr:`Soutenez ${name} via Impact Shop`,
+ };
+ let originalCta;
+ for(const language of ['hu','en','de','fr']){
+  const f=await fixture(`?ui_lang=${language}&ui_currency=EUR`,{huf:'identity-only'});
+  const {page}=f;
+  assert.equal(await page.title(),titles[language]);
+  assert.equal(await page.locator('#ngo-share-title').textContent(),name);
+  for(const selector of ['.impact-ngo-share__amount','.impact-ngo-share__currency-note','.impact-ngo-card__stats','[data-ngo-money-note]']){
+   assert.equal(await page.locator(selector).count(),0,selector);
+  }
+  originalCta??=await cta(f);
+  assert.equal(await cta(f),originalCta);
+  assert.equal((await page.locator('.impact-ngo-share__cta').textContent()).trim(),labels[language][0]);
+  const description=await page.locator('[data-share-copy=description]').textContent();
+  assert.ok(description.includes(name));
+  assert.doesNotMatch(description,/#0|Platz 0|place 0|estim|geschätzt|becsült/i);
+  assert.equal(await page.locator('meta[property="og:description"]').getAttribute('content'),description);
+  assert.equal(new URL(await page.locator('[data-network=x]').getAttribute('href')).searchParams.get('text'),titles[language]);
+  assert.equal(new URL(await page.locator('[data-network=whatsapp]').getAttribute('href')).searchParams.get('text'),description+' '+base);
+  if(language==='de'){
+   await page.locator('#sharity-slc-btn').click();
+   await page.locator('[data-slc-language=fr]').click();
+   await page.keyboard.press('Escape');
+   assert.equal(await page.title(),titles.fr);
+   const localized=await page.locator('[data-share-copy=description]').textContent();
+   assert.notEqual(localized,description);
+   assert.equal(await page.locator('meta[name="twitter:description"]').getAttribute('content'),localized);
+   await page.locator('#impact-ngo-share-trigger').click();
+   assert.deepEqual((await page.evaluate(()=>window.shares))[0],{title:titles.fr,text:localized,url:base});
+   await page.locator('#impact-ngo-share-pdf').click();
+   const capture=await page.evaluate(()=>window.capturedCardText);
+   assert.ok(capture.includes(name));
+   assert.doesNotMatch(capture,/#-|#0|estim/i);
+   assert.ok((await page.evaluate(()=>window.pdf)).some(row=>row.filename==='fixture-ngo-impactshop-kartya.pdf'));
+  }
+  assert.equal(f.calls(),1);
+  assert.equal(f.fxCalls(),0);
+  await finish(f);
+ }
+});
+
+test('recorded zero retains the amount in the share hero and card',async()=>{
+ const f=await fixture('?ui_lang=en',{huf:0});
+ const hero=f.page.locator('.impact-ngo-share__amount [data-ngo-estimate]');
+ const card=f.page.locator('.impact-ngo-card__stats [data-ngo-estimate]').first();
+ assert.equal(await hero.getAttribute('data-huf'),'0');
+ assert.equal(await card.getAttribute('data-huf'),'0');
+ const visibleAmount=await hero.locator('[data-ngo-original]').textContent();
+ assert.match(visibleAmount,/^HUF\s0$/);
+ assert.equal(await card.locator('[data-ngo-original]').textContent(),visibleAmount);
+ assert.match(await f.page.title(),/0 Ft estimated support/);
+ await finish(f);
+});
+
+test('QR wallet statistics and share summary reflect available data and preserve the CTA',()=>{
+ const wallet='https://app.sharity.hu/wallet/add/?ngo=fixture-ngo';
+ const getHref=(html,pattern)=>html.match(pattern)[1].replaceAll('&amp;','&');
+ const getSummary=html=>new URL(getHref(html,/<a href="([^"]*)" data-share-platform="linkedin"/)).searchParams.get('summary');
+ const identity=render(wallet,{},false,'identity-only');
+ const valued=render(wallet,{},false);
+ const zero=render(wallet,{},false,0);
+ assert.equal(getSummary(identity),`Támogasd ${name} ügyét az Impact Shopban!`);
+ assert.match(getSummary(valued),/#3.*12 345 Ft/);
+ assert.match(getSummary(zero),/#3.*0 Ft/);
+ assert.doesNotMatch(identity,/Összegyűjtve:|Aktuális helyezés:/);
+ assert.match(identity,/Helyszín: FIXTURE/);
+ assert.match(valued,/Összegyűjtve: 12 345 Ft/);
+ assert.match(zero,/Összegyűjtve: 0 Ft/);
+ assert.match(zero,/Aktuális helyezés: #3/);
+ const ctaHref=/<a class="impact-wallet-landing__cta"[^>]+href="([^"]*)"/;
+ assert.equal(getHref(identity,ctaHref),getHref(valued,ctaHref));
 });
 
 test('actual PHP field projection exposes the stored HUF integer unchanged for all four variants',()=>{
