@@ -45,7 +45,10 @@ function dognet_api_request($method, $path, $body, $auth = true, $raw = false) {
     $value = array_shift($GLOBALS['pages']) ?? ['data' => []];
     return $raw && is_array($value) ? json_encode($value) : $value;
 }
-function impactshop_get_shops() { return [['shop_slug'=>'actual-dognet-shop','dognet_base'=>'https://go.dognet.com/?cid=357']]; }
+function impactshop_get_shops() {
+    return $GLOBALS['lifecycle_shops'] ?? [['shop_slug'=>'actual-dognet-shop','dognet_base'=>'https://go.dognet.com/?cid=357']];
+}
+function impactshop_sharity_affiliate_table() { return 'wp_impactshop_affiliate_intents'; }
 function dognet_extract_campaign_id_from_base($base) { parse_str(parse_url($base, PHP_URL_QUERY),$q);return $q['cid']??0; }
 
 require __DIR__ . '/../wp-content/mu-plugins/sharity-points-money.php';
@@ -130,6 +133,7 @@ check(str_contains($award['authority_ref'], ':329.93/1') && $mnb_requests === 1,
 class AwardSnapshotDatabase {
     public string $prefix = 'wp_'; public string $last_error = ''; public string $snapshot = '';
     public array $snapshots = []; public array $history = []; public array $args = []; public bool $owns = true;
+    public array $intents = []; public bool $failIntentRead = false;
     public array $manualReplays = []; public bool $failManualRead = false; public bool $loseLockOnManualRead = false;
     public function prepare($sql, ...$args) { $this->args=$args; return $sql; }
     public function get_var($sql) {
@@ -137,6 +141,20 @@ class AwardSnapshotDatabase {
         if (str_contains($sql,'GET_LOCK') || str_contains($sql,'RELEASE_LOCK')) return 1;
         if (str_contains($sql,'CONNECTION_ID')) return 17;
         if (str_contains($sql,'logical_id IN')) { foreach($this->args as $id){if(isset($this->history[$id])) return $this->history[$id];}return null; }
+        if (str_contains($sql, 'SELECT provider_scope_ref')) {
+            check(str_contains($sql, 'activation_id = %s AND provider_token_hash = %s')
+                && str_contains($sql, "status = 'redirected'")
+                && str_contains($sql, 'delete_after > %s')
+                && str_contains($sql, 'CAST(source_placement AS BINARY) = %s')
+                && str_contains($sql, 'CAST(authority_snapshot_ref AS BINARY) = %s'),
+                'Historical scope read uses the retained exact issuer and marker');
+            if ($this->failIntentRead) { $this->last_error = 'fixture scope failure'; return null; }
+            [$activation, $digest, $now, $source, $authority] = $this->args;
+            $intent = $this->intents[$digest] ?? null;
+            return $intent && $intent['activation_id'] === $activation && $intent['status'] === 'redirected'
+                && $intent['delete_after'] > $now && $intent['source_placement'] === $source
+                && $intent['authority_snapshot_ref'] === $authority ? $intent['provider_scope_ref'] : null;
+        }
         if (str_contains($sql, "reason='attribution_missing'")) {
             check(str_contains($sql, "status='manual'") && str_contains($sql, "event_json,'$.kind'))='adjustment'")
                 && str_contains($sql, "event_json,'$.token_digest')) AS BINARY)=''")
@@ -233,6 +251,86 @@ check(impactshop_dognet_points_utc('2026-10-28 10:00:00')==='2026-10-28 09:00:00
 $wire='{"data":[{"id":100,"commission":0.073400,"note":"123 \\"commission\\":0.1"}],"meta":{"last_id":100}}';
 check(impactshop_dognet_points_decode($wire)['data'][0]['commission']==='0.073400','Wire decimals exact, quoted numeric content preserved');
 try { impactshop_dognet_points_decode('{bad'); check(false,'Invalid wire must throw'); } catch (JsonException $e) {}
+// The first report for A arrives after the original shop has left. B still has an active legacy route.
+$originalCorrelation = $GLOBALS['correlation'];
+$originalDb = $wpdb;
+$wpdb = new AwardSnapshotDatabase();
+$digest = hash('sha256', $token);
+$verified = array_replace($originalCorrelation, [
+    'activation_id' => 'act1_' . str_repeat('a', 32),
+    'source_placement' => 'dognet-verified-ngo-v1',
+    'provider_program_ref' => 'dognet:357',
+    'ngo_ref' => '17',
+    'subject_ref' => 'hmac-sha256:' . str_repeat('a', 64),
+]);
+$wpdb->intents[$digest] = $verified + [
+    'provider_scope_ref' => '26081',
+    'authority_snapshot_ref' => 'dognet-verified-ngo-v1',
+    'status' => 'redirected',
+    'delete_after' => gmdate('Y-m-d H:i:s', time() + 3600),
+];
+$GLOBALS['correlation'] = $verified;
+$GLOBALS['lifecycle_shops'] = [['shop_slug'=>'control-shop','dognet_base'=>'https://go.dognet.com/?cid=990']];
+$historicalRow = array_replace($row, ['id'=>'701', 'order_id'=>'lifecycle-a']);
+$firstApproved = impactshop_dognet_points_event($historicalRow, '26081');
+check($firstApproved['kind'] === 'award' && $firstApproved['purchase_id'] === '357:lifecycle-a'
+    && $firstApproved['merchant'] === $verified['partner_key'] && $firstApproved['provider_token'] === $token,
+    'First delayed approval uses the original campaign and bearer after A leaves');
+$GLOBALS['lifecycle_shops'][] = ['shop_slug'=>$verified['partner_key'], 'dognet_base'=>'https://go.dognet.com/?cid=991'];
+$firstPending = impactshop_dognet_points_event(array_replace($historicalRow, ['rstatus'=>'P']), '26081');
+check($firstPending['kind'] === 'pending' && $firstPending['purchase_id'] === $firstApproved['purchase_id'],
+    'An active replacement campaign does not change A’s first pending binding');
+
+$priorQuoteCount = $mnb_requests;
+$wrongReport = array_replace($historicalRow, ['campaign_id'=>'991']);
+check(impactshop_dognet_points_event($wrongReport, '26081')['kind'] === 'adjustment',
+    'Current inventory cannot rescue a conflicting historical campaign');
+$GLOBALS['lifecycle_shops'][1]['dognet_base'] = 'https://go.dognet.com/?cid=357';
+$originalIntent = $wpdb->intents[$digest];
+foreach (['provider_scope_ref'=>'26082', 'authority_snapshot_ref'=>'other-issuer',
+    'delete_after'=>'2000-01-01 00:00:00', 'status'=>'expired'] as $field => $value) {
+    $wpdb->intents[$digest] = array_replace($originalIntent, [$field=>$value]);
+    check(impactshop_dognet_points_event($historicalRow, '26081')['kind'] === 'adjustment',
+        'Invalid retained intent cannot award: ' . $field);
+}
+$wpdb->intents[$digest] = $originalIntent;
+$GLOBALS['correlation'] = array_replace($verified, ['ngo_ref'=>'']);
+check(impactshop_dognet_points_event($historicalRow, '26081')['kind'] === 'adjustment'
+    && $mnb_requests === $priorQuoteCount, 'Missing original NGO cannot reach the exchange-rate or award path');
+$GLOBALS['correlation'] = $verified;
+$wpdb->failIntentRead = true;
+try {
+    impactshop_dognet_points_event($historicalRow, '26081');
+    check(false, 'Failed scope read must defer');
+} catch (RuntimeException $error) {
+    check($error->getMessage() === 'dognet_intent_scope_unavailable', 'Failed scope read must defer the poll');
+}
+$wpdb->failIntentRead = false;
+$wpdb->last_error = '';
+
+dognet_snapshot($firstApproved);
+$GLOBALS['correlation'] = null;
+check(impactshop_dognet_points_event($historicalRow, '26081') === $firstApproved && $mnb_requests === $priorQuoteCount,
+    'Repeated approval uses the frozen event after the intent expires');
+check(impactshop_dognet_points_event(array_replace($historicalRow, ['rstatus'=>'P']), '26081')['manual_reason']
+    === 'dognet_status_regressed', 'Late pending report cannot reopen a frozen approval');
+check(impactshop_dognet_points_event(array_replace($historicalRow, ['rstatus'=>'D']), '26081')['kind']
+    === 'adjustment', 'Decline alone cannot reverse a frozen approval');
+
+$GLOBALS['correlation'] = array_replace($originalCorrelation, [
+    'partner_key'=>'control-shop', 'source_placement'=>'shopping-confirmed-v1', 'provider_program_ref'=>'dognet:control-shop',
+]);
+$controlRow = array_replace($row, ['id'=>'702', 'order_id'=>'lifecycle-b', 'campaign_id'=>'990', 'rstatus'=>'P']);
+$control = impactshop_dognet_points_event($controlRow, '26081');
+check($control['kind'] === 'pending' && $control['purchase_id'] === '990:lifecycle-b',
+    'Control shop B still follows its active legacy route');
+$GLOBALS['lifecycle_shops'] = [];
+check(impactshop_dognet_points_event($controlRow, '26081')['kind'] === 'adjustment',
+    'A legacy slug binding cannot establish a historic campaign for B after exit');
+unset($GLOBALS['lifecycle_shops']);
+$GLOBALS['correlation'] = $originalCorrelation;
+$wpdb = $originalDb;
+
 $days=['2026-10-24'=>true,'2026-10-25'=>true,'2026-10-26'=>true,'2026-10-27'=>true];
 try { impactshop_dognet_points_event($row,'26081',$days);check(false,'Fifth FX day must defer'); } catch(RuntimeException $e){check($e->getMessage()==='dognet_fx_budget','FX budget explicit');}
 $rows=[];for($i=100;$i<300;$i++){ $x=$row;$x['id']=(string)$i;$x['order_id']='order-'.$i;$x['rstatus']='P';$rows[]=$x; }
@@ -303,6 +401,21 @@ $captured = [];
 $pages = [['data'=>[$changedAdjustment],'meta'=>['last_id'=>9357001]],['data'=>[]]];
 check(impactshop_dognet_points_poll()['captured']===1 && $captured[0]['manual_reason']==='dognet_sale_unverified',
     'A changed raw P adjustment fingerprint keeps the normal capture path');
+
+$legacyCorrelation = $GLOBALS['correlation'];
+$GLOBALS['correlation'] = $verified;
+$wpdb->intents[$digest] = array_replace($originalIntent, ['provider_scope_ref'=>'26082']);
+check(impactshop_dognet_points_event($adjustedReplay, '26081')['manual_reason']==='dognet_verified_intent_mismatch',
+    'Last-click intent with the wrong retained channel cannot establish attribution');
+$captured = [];
+$pages = [['data'=>[$adjustedReplay],'meta'=>['last_id'=>9357001]],['data'=>[]]];
+check(impactshop_dognet_points_poll()['captured']===0 && !$captured,
+    'Wrong-channel last-click does not create another event for the exact old manual Pending');
+$pages = [['data'=>[$changedAdjustment],'meta'=>['last_id'=>9357001]],['data'=>[]]];
+check(impactshop_dognet_points_poll()['captured']===1 && $captured[0]['manual_reason']==='dognet_verified_intent_mismatch',
+    'Changed Pending payload still reaches manual review for a wrong-channel last-click');
+unset($wpdb->intents[$digest]);
+$GLOBALS['correlation'] = $legacyCorrelation;
 
 $activeScan = ['v'=>1,'channel'=>'26081','cutover'=>$options['sharity_points_impactshop_cutover_utc'],
     'upper'=>'2026-10-29 12:00:00','last_id'=>499,'state'=>'active'];
