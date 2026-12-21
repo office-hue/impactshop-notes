@@ -1,3 +1,7 @@
+## 2026-12-21 — #2524 privát beszámoló W0
+
+A forrás Draft felülvizsgálatra készült. Az elkülönített A/B kontroll és a natív 21/21 W0-próba sikerült. Az eredeti MU SHA-ja visszaállt, a #369 Payment-fájl lenyomata egyezett. A DB-visszatöltés után a 22 tábla és 167 rendezett sor egyezett. A natív sémaellenőrzés eltérést talált. A DB-visszaállítás elfogadása és a két gazdai átvétel nyitott. [Bástya-bizonyíték](docs/bastion-guard-status.md).
+
 ## 2026-12-21 — MaiUtazás #19150 szerkesztett ajánlat
 
 Helyi forrásjelölt készült a meglévő WordPress ajánlati GET-hez. A szerkesztett ajánlat külön érvényességgel jelenhet meg, az affiliate válasz megmarad. Helyben FPM/LSAPI vagy natív adatbázis-írás nem futott. [Olvasási és opcióírási szerződés](docs/sharity-merchant-offers.md#szerkesztett-maiutazás-ajánlat).
