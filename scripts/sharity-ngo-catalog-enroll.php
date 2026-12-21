@@ -63,6 +63,12 @@ final class SharityNgoCatalogEnrollment
         return preg_replace('/[\s-]+/u', '', $value) ?? '';
     }
 
+    private static function taxCore(string $value): ?string
+    {
+        $number = self::taxNumber($value);
+        return preg_match('/^[0-9]{8}(?:[0-9]{3})?$/D', $number) ? substr($number, 0, 8) : null;
+    }
+
     private function candidate(array $input): array
     {
         $ngo = $input['organization'] ?? null;
@@ -137,7 +143,7 @@ final class SharityNgoCatalogEnrollment
         if (self::nameKey((string) ($current['name'] ?? '')) === self::nameKey($ngo['name'])
             || ($current['slug'] ?? null) === $ngo['slug']
             || self::siteKey((string) ($current['website_url'] ?? '')) === self::siteKey($ngo['website_url'])
-            || self::taxNumber((string) ($current['taxNumber'] ?? '')) === $ngo['taxNumber']) {
+            || self::taxCore((string) ($current['taxNumber'] ?? '')) === self::taxCore($ngo['taxNumber'])) {
             throw new RuntimeException('organization_identity_already_present');
         }
     }
