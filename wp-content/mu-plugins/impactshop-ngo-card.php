@@ -451,8 +451,11 @@ final class ImpactShop_NGO_Card_API
     {
         $cached = get_transient(self::TRANSIENT_KEY);
         $now    = time();
+        $registrations = function_exists('impactshop_vb2026_registered_card_identities')
+            ? impactshop_vb2026_registered_card_identities() : [];
 
         if (is_array($cached) && isset($cached['generated_at'], $cached['items'])) {
+            $cached = self::filter_registration_visibility($cached, $registrations ?? []);
             if (!isset($cached['stale_at'], $cached['expires_at'])) {
                 $cached['stale_at']   = $cached['generated_at'] + self::CACHE_TTL;
                 $cached['expires_at'] = $cached['generated_at'] + self::CACHE_TTL + self::STALE_TTL;
@@ -474,10 +477,10 @@ final class ImpactShop_NGO_Card_API
             }
         }
 
-        $fresh = self::rebuild_dataset();
+        $fresh = $registrations === null ? null : self::rebuild_dataset($registrations);
         if ($fresh) {
             self::$lastCacheStatus = 'MISS';
-            return $fresh;
+            return self::filter_registration_visibility($fresh, $registrations ?? []);
         }
 
         if ($allowStale && is_array($cached)) {
@@ -489,7 +492,23 @@ final class ImpactShop_NGO_Card_API
         return null;
     }
 
-    private static function rebuild_dataset(): ?array
+    private static function filter_registration_visibility(array $dataset, array $registrations): array
+    {
+        $removed = false;
+        foreach ($dataset['items'] as $slug => $item) {
+            if ((isset($registrations[$slug]) && (int) $registrations[$slug]['visible'] !== 1)
+                || (!empty($item['catalog_registration']) && !isset($registrations[$slug]))) {
+                unset($dataset['items'][$slug]);
+                $removed = true;
+            }
+        }
+        if ($removed) {
+            $dataset['hash'] = sha1(wp_json_encode($dataset['items']));
+        }
+        return $dataset;
+    }
+
+    private static function rebuild_dataset(array $registrations): ?array
     {
         $rate = impactshop_get_huf_rate();
         if ($rate <= 0) {
@@ -513,7 +532,7 @@ final class ImpactShop_NGO_Card_API
             }
         }
 
-        if ($source === 'totals') {
+        if ($rows && $source === 'totals') {
             $seedRows = array_map(static function ($row) {
                 return [
                     'ngo_slug'    => $row['ngo_slug'] ?? '',
@@ -521,7 +540,7 @@ final class ImpactShop_NGO_Card_API
                 ];
             }, $rows);
             self::maybe_seed_approved_slugs($seedRows);
-        } else {
+        } elseif ($rows) {
             self::maybe_seed_approved_slugs($rows);
         }
 
@@ -624,11 +643,21 @@ final class ImpactShop_NGO_Card_API
                 'og_image'         => self::og_image_url($slug),
                 'logo_url'         => self::logo_url($slug),
             ];
+            if (isset($registrations[$slug])) {
+                $items[$slug]['catalog_registration'] = true;
+            }
 
             $rank++;
         }
 
         $approved = self::approved_slug_records();
+        foreach ($registrations as $slug => $registered) {
+            if ((int) $registered['visible'] === 1) {
+                $approved[$slug] = ['name' => $registered['name'], 'catalog_identity_only' => true];
+            } else {
+                unset($approved[$slug]);
+            }
+        }
         if (!empty($approved)) {
             foreach ($approved as $approvedSlug => $meta) {
                 $approvedSlug = sanitize_title($approvedSlug);
@@ -639,9 +668,10 @@ final class ImpactShop_NGO_Card_API
                     continue;
                 }
 
+                $identityOnly = !empty($meta['catalog_identity_only']);
                 $mode = impactshop_rank_mode_for_position(0, $rankActiveTotal);
                 $amount = 0;
-                $amountData = [
+                $amountData = $identityOnly ? null : [
                     'huf'           => 0,
                     'eur'           => 0.0,
                     'formatted'     => impactshop_format_huf(0),
@@ -661,11 +691,11 @@ final class ImpactShop_NGO_Card_API
                     'tombola_url'      => self::tombola_url($approvedSlug),
                     'video_support_url'=> self::video_support_url($approvedSlug),
                     'amount'           => $amountData,
-                    'rank'             => 0,
+                    'rank'             => $identityOnly ? null : 0,
                     'mode'             => $mode,
                     'donation_rate'    => impactshop_mode_donation_rate($mode),
-                    'badge_status'     => self::badge_status_for($approvedSlug, 0, $amount, false, $rankActiveTotal),
-                    'next_milestone'   => self::calculate_milestone($amount, $milestones),
+                    'badge_status'     => $identityOnly ? null : self::badge_status_for($approvedSlug, 0, $amount, false, $rankActiveTotal),
+                    'next_milestone'   => $identityOnly ? null : self::calculate_milestone($amount, $milestones),
                     'last_updated'     => gmdate('c', $latestTs),
                     'share_url'        => self::share_url($approvedSlug),
                     'cta_url'          => $ctaUrl,
@@ -675,6 +705,10 @@ final class ImpactShop_NGO_Card_API
                     'og_image'         => self::og_image_url($approvedSlug),
                     'logo_url'         => self::logo_url($approvedSlug),
                 ];
+                if ($identityOnly) {
+                    $items[$approvedSlug]['catalog_registration'] = true;
+                    $items[$approvedSlug]['catalog_identity_only'] = true;
+                }
             }
         }
 
@@ -806,7 +840,6 @@ final class ImpactShop_NGO_Card_API
             return $item;
         }
 
-        $challenge = self::get_challenge_amounts();
         $amountData = $item['amount'] ?? [];
         $amountHuf = (int) ($amountData['huf'] ?? 0);
         $amountEur = (float) ($amountData['eur'] ?? 0);
@@ -820,6 +853,14 @@ final class ImpactShop_NGO_Card_API
             'donate' => self::challenge_section_url($slug, 'donate'),
         ];
 
+        if (!empty($item['catalog_identity_only'])) {
+            $item['challenge_amount'] = null;
+            $item['total_donation'] = null;
+            $item['challenge_urls'] = $challengeUrls;
+            return $item;
+        }
+
+        $challenge = self::get_challenge_amounts();
         if (empty($challenge['available'])) {
             $item['challenge_amount'] = null;
             $item['total_donation'] = [
@@ -1231,6 +1272,12 @@ final class ImpactShop_NGO_Card_API
         }
 
         $item = self::apply_challenge_data($dataset['items'][$slug]);
+        if (!empty($item['catalog_identity_only'])) {
+            return new WP_REST_Response([
+                'status' => null, 'label' => null, 'description' => null,
+                'rank' => null, 'amount' => null, 'updatedAt' => $item['last_updated'] ?? null,
+            ], 200);
+        }
         $rank = (int) ($item['rank'] ?? 0);
         $amount = (int) ($item['amount']['huf'] ?? 0);
 

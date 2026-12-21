@@ -1,3 +1,7 @@
+## 2026-12-21 — NGO-katalógus és Card forrásjelölt
+
+A forrás Draft PR-ben van. Az izolált MariaDB 209 ellenőrzése és a két Card-próba összesen 70 ellenőrzése sikerült. A valódi szervezet azonosítójának kiosztása, az éles séma és telepítés, valamint a természetes Card-snapshot elfogadása függőben van. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-ngo-catalog-operator-enrollment.md).
+
 ## 2026-12-21 — Profil: egyidejű munkamenet-megújítás
 
 Helyi forrásjelölt és célzott pozitív/negatív teszt; az éles esemény oka, a natív staging-elfogadás és az éles kiadás nincs igazolva. [Ellenőrzési és visszaállítási szerződés](docs/protected-change-records/2026-12-21-profile-owner-renewal-race.md).

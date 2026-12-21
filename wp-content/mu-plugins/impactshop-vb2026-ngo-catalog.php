@@ -1587,7 +1587,10 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
                 'updated_by' => null,
                 'updated_at' => $now,
             ];
-        $batch[] = [$data, $flag];
+        $taxNumber = trim((string) ($row['Adószám'] ?? ''));
+        $taxNumber = preg_replace('/[\s-]+/u', '', $taxNumber) ?? '';
+        $taxCore = preg_match('/^[0-9]{8}(?:[0-9]{3})?$/D', $taxNumber) ? substr($taxNumber, 0, 8) : null;
+        $batch[] = [$data, $flag, $taxCore];
     }
 
     $db = $wpdb->dbh;
@@ -1610,9 +1613,14 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
     $transaction = false;
     try {
         $reservationTable = $wpdb->prefix . 'sharity_ngo_enrollment_reservations';
+        $operatorTable = $wpdb->prefix . 'sharity_ngo_operator_reservations';
         foreach ([$catalogTable, $flagsTable, $reservationTable] as $table) {
             $engine = $query('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=' . $quote($table))->fetch_row();
             if (strtolower((string) ($engine[0] ?? '')) !== 'innodb') { throw new RuntimeException('catalog_requires_innodb'); }
+        }
+        $operatorEngine = $query('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=' . $quote($operatorTable))->fetch_row();
+        if ($operatorEngine && strtolower((string) $operatorEngine[0]) !== 'innodb') {
+            throw new RuntimeException('catalog_requires_innodb');
         }
         $query('START TRANSACTION');
         $transaction = true;
@@ -1627,18 +1635,31 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
                 return false;
             }
         }
-        $reservationRows = $query('SELECT reservation_key,payload FROM ' . $reservationTable . ' ORDER BY reservation_key')->fetch_all(MYSQLI_ASSOC);
+        $reservationRows = $query('SELECT reservation_key,payload,1 AS legacy FROM ' . $reservationTable . ' ORDER BY reservation_key')->fetch_all(MYSQLI_ASSOC);
+        if (count($reservationRows) > 1) {
+            throw new RuntimeException('catalog_reservation_invalid');
+        }
+        if ($operatorEngine) {
+            $reservationRows = array_merge($reservationRows, $query('SELECT reservation_key,payload,0 AS legacy FROM '
+                . $operatorTable . ' ORDER BY reservation_key')->fetch_all(MYSQLI_ASSOC));
+        }
         $reserved = [];
-        if ($reservationRows) {
-            if (count($reservationRows) !== 1 || $reservationRows[0]['reservation_key'] !== 'impactshop_jysk_ngo_enrollment_v1') {
+        $ids = $slugs = $names = [];
+        foreach ($reservationRows as $row) {
+            $legacy = (int) $row['legacy'] === 1;
+            $manual = !$legacy && preg_match('/^sharity_ngo_enrollment_([0-9]{11})$/D', $row['reservation_key'], $tax);
+            if (($legacy && $row['reservation_key'] !== 'impactshop_jysk_ngo_enrollment_v1') || (!$legacy && !$manual)) {
                 throw new RuntimeException('catalog_reservation_invalid');
             }
-            $reservation = json_decode($reservationRows[0]['payload'], true);
+            $reservation = json_decode($row['payload'], true);
             if (!is_array($reservation) || ($reservation['version'] ?? null) !== 1
                 || !preg_match('/^[a-f0-9]{64}$/D', (string) ($reservation['planDigest'] ?? ''))
                 || !is_string($reservation['appliedAt'] ?? null) || !is_array($reservation['entries'] ?? null)
-                || count($reservation['entries']) !== 8) { throw new RuntimeException('catalog_reservation_invalid'); }
-            $ids = $slugs = $names = [];
+                || count($reservation['entries']) !== ($legacy ? 8 : 1)
+                || ($manual && (($reservation['taxNumber'] ?? null) !== $tax[1]
+                    || !in_array($reservation['state'] ?? null, ['active', 'retired'], true)))) {
+                throw new RuntimeException('catalog_reservation_invalid');
+            }
             foreach ($reservation['entries'] as $entry) {
                 if (!is_array($entry) || !is_int($entry['ngo_id'] ?? null) || $entry['ngo_id'] < 1 || $entry['ngo_id'] > 2147482647
                     || !is_string($entry['slug'] ?? null) || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $entry['slug'])
@@ -1650,12 +1671,16 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
                     throw new RuntimeException('catalog_reservation_invalid');
                 }
                 $ids[$entry['ngo_id']] = $slugs[$entry['slug']] = $names[$key] = true;
+                if ($manual) {
+                    $entry['taxCore'] = substr($tax[1], 0, 8);
+                    $entry['siteKey'] = impactshop_vb2026_enrollment_site_key($entry['website_url']);
+                }
                 $reserved[] = $entry;
             }
         }
         // Reservation/ID checks cover EVERY input, including historical rejected rows.
         $seenIds = $bySlug = [];
-        foreach ($batch as [$data]) {
+        foreach ($batch as [$data, , $taxCore]) {
             $id = $data['sharity_ngo_id']; $slug = $data['slug'];
             if ($id < 1 || $id > 2147482647 || isset($seenIds[$id])) {
                 throw new RuntimeException('catalog_batch_identity_conflict');
@@ -1664,6 +1689,8 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
             $bySlug[$slug][] = $id;
             foreach ($reserved as $entry) {
                 if ($id === $entry['ngo_id'] || $slug === $entry['slug']
+                    || (isset($entry['taxCore']) && $taxCore === $entry['taxCore'])
+                    || (isset($entry['siteKey']) && $entry['siteKey'] === impactshop_vb2026_enrollment_site_key($data['website_url'] ?? ''))
                     || impactshop_vb2026_name_key($data['name']) === impactshop_vb2026_name_key($entry['name'])) {
                     throw new RuntimeException('catalog_reserved_identity_conflict_id_' . $id);
                 }
@@ -1737,6 +1764,28 @@ function impactshop_vb2026_upsert_catalog_rows(array $rows, array $datasetItems,
         if ($transaction) { try { $db->query('ROLLBACK'); } catch (Throwable $ignored) {} }
         try { $db->query('SELECT RELEASE_LOCK(' . $quote($lock) . ')'); } catch (Throwable $ignored) {}
     }
+}
+
+function impactshop_vb2026_enrollment_site_key(string $url): string
+{
+    $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+    return preg_replace('/^www\./', '', $host) . rtrim((string) parse_url($url, PHP_URL_PATH), '/');
+}
+
+/** Current visibility of registrations, including retired slugs that must no longer appear in Cards. */
+function impactshop_vb2026_registered_card_identities(): ?array
+{
+    global $wpdb;
+    $catalog = $wpdb->prefix . 'sharity_ngo_catalog';
+    $flags = $wpdb->prefix . 'sharity_ngo_campaign_flags';
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT c.slug,c.name,
+           CASE WHEN c.is_active=1 AND f.allow_public_listing=1 AND f.campaign_state='active' THEN 1 ELSE 0 END AS visible
+         FROM {$catalog} c LEFT JOIN {$flags} f ON f.sharity_ngo_id=c.sharity_ngo_id AND f.campaign_key=%s
+         WHERE c.slug_source='operator_enrollment'",
+        IMPACTSHOP_VB2026_NGO_CAMPAIGN_KEY
+    ), ARRAY_A);
+    return !$wpdb->last_error && is_array($rows) ? array_column($rows, null, 'slug') : null;
 }
 
 function impactshop_vb2026_parse_hu_datetime(string $value): ?string

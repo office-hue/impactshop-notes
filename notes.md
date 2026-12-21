@@ -1,3 +1,7 @@
+## 2026-12-21 — Egyedi NGO-felvétel a kanonikus katalógusba
+
+Az operátor az ellenőrzött szervezeti adatokhoz egy kanonikus ID-t foglal. A katalógus, a normál választási jelzők és a foglalás közös tranzakcióban készül. A CSV-import megőrzi a korábbi JYSK-foglalást és a saját operátori identitást. A Card a szervezeti adatokat ugyanahhoz a slughoz köti, és csak igazolt adományadatot jelenít meg. [Adatáram és felvételi szerződés](docs/dev-plans/ngo-catalog-registration-and-projection-2026-12-21.md).
+
 ## 2026-12-21 — Profil: azonos másodpercben megújított jogosultság
 
 Az izolált teszt a régi PHP-n reprodukálta a téves tiltást. A jelölt csak a zárolt sorban már igazolt azonos megújítást fogadja el, a valós hibák továbbra is lezárnak. A mai éles eseménnyel való egyezés nem igazolt. [Védett kiadási rekord](docs/protected-change-records/2026-12-21-profile-owner-renewal-race.md).

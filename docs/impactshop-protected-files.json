@@ -96,6 +96,8 @@
     "wp-content/mu-plugins/impactshop-profile-ui.php",
     "scripts/jysk-ngo-catalog-enroll.php",
     "scripts/jysk-ngo-catalog-reservation-schema.sql",
+    "scripts/sharity-ngo-catalog-enroll.php",
+    "scripts/sharity-ngo-catalog-reservation-schema.sql",
     "wp-content/mu-plugins/impactshop-admitad.php",
     "wp-content/mu-plugins/impactshop-coupon-feed.php",
     "wp-content/mu-plugins/impactshop-tradetracker.php"
@@ -256,6 +258,8 @@
       "wp-content/mu-plugins/sharity-level-manager.php",
       "scripts/jysk-ngo-catalog-enroll.php",
       "scripts/jysk-ngo-catalog-reservation-schema.sql",
+      "scripts/sharity-ngo-catalog-enroll.php",
+      "scripts/sharity-ngo-catalog-reservation-schema.sql",
       "wp-content/mu-plugins/sharity-reward-observation.php"
     ],
     "community_route": [

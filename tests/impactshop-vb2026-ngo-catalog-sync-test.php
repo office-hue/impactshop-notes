@@ -71,6 +71,7 @@ function wp_remote_retrieve_body($v) { return $v['body']; }
 require $base . '/class-wpdb.php';
 require dirname(__DIR__) . '/wp-content/mu-plugins/impactshop-vb2026-ngo-catalog.php';
 require dirname(__DIR__) . '/scripts/jysk-ngo-catalog-enroll.php';
+require dirname(__DIR__) . '/scripts/sharity-ngo-catalog-enroll.php';
 
 function connection(): wpdb {
     global $cfg;
@@ -112,6 +113,13 @@ class LossyEnrollmentConnection extends mysqli {
     }
 }
 
+class RejectedEnrollmentStatement extends mysqli {
+    public string $rejectedPrefix = '';
+    public function execute_query(string $query, ?array $params = null): mysqli_result|bool {
+        return str_starts_with($query, $this->rejectedPrefix) ? false : parent::execute_query($query, $params);
+    }
+}
+
 $wpdb = connection(); $db = $wpdb->dbh;
 function q(string $sql, array $args = []) { global $db; $r = $db->execute_query($sql, $args ?: null); if ($r === false) { throw new RuntimeException('fixture_sql_error'); } return $r; }
 function snapshot(): string {
@@ -122,6 +130,8 @@ function snapshot(): string {
     return json_encode($out, JSON_THROW_ON_ERROR);
 }
 foreach (['sharity_ngo_catalog','sharity_ngo_campaign_flags','sharity_ngo_enrollment_reservations','options','votes','preferences','ledger','jysk_payload'] as $s) { q('DROP TABLE IF EXISTS jysk_enroll_' . $s); }
+q('DROP TABLE IF EXISTS jysk_enroll_sharity_ngo_operator_reservations');
+q('DROP TABLE IF EXISTS jysk_enroll_impact_ledger');
 $source = file_get_contents(dirname(__DIR__) . '/wp-content/mu-plugins/impactshop-vb2026-ngo-catalog.php');
 preg_match_all('/CREATE TABLE \{\$(catalog|flags)\} \((.*?)\) \{\$charset\}/s', $source, $ddl, PREG_SET_ORDER);
 check(count($ddl) === 2, 'DDL is the actual product schema');
@@ -388,6 +398,123 @@ check((int)q("SELECT COUNT(*) FROM jysk_enroll_options WHERE option_name IN ('_t
 q('DELETE FROM jysk_enroll_sharity_ngo_catalog WHERE sharity_ngo_id BETWEEN 1000 AND 1024');
 q('DELETE FROM jysk_enroll_sharity_ngo_campaign_flags WHERE sharity_ngo_id BETWEEN 1000 AND 1024');
 $transientWrites=0;
+
+// The general writer uses a separate reservation table. The legacy status
+// remains valid while the importer protects and preserves both enrollments.
+$manualDdl = file_get_contents(dirname(__DIR__) . '/scripts/sharity-ngo-catalog-reservation-schema.sql');
+q(str_replace('wp_sharity_ngo_operator_reservations', 'jysk_enroll_sharity_ngo_operator_reservations', $manualDdl));
+q('CREATE TABLE jysk_enroll_impact_ledger (ngo_slug VARCHAR(191) PRIMARY KEY) ENGINE=InnoDB');
+$manualCsv = $base . '/manual-source.csv';
+$manualDirectory = $base . '/manual-directory.json';
+$manualHistory = $base . '/manual-history.json';
+$manualCsvBytes = "Azonosító,Név,Státusz,Adószám\n";
+for ($n = 1000; $n < 1025; $n++) {
+    $manualCsvBytes .= "$n,Fixture $n,Aktív,\n";
+}
+file_put_contents($manualCsv, $manualCsvBytes);
+file_put_contents($manualDirectory, '[{"ngo_id":28,"name":"Existing NGO","slug":"existing-ngo"}]');
+file_put_contents($manualHistory, '{"slug":"fiktiv-koszikla-sport-egylet","existingTotals":false}');
+$fixtureEndpoint = '127.0.0.1:' . $cfg['port'];
+$manualInput = [
+    'target'=>['database'=>'jysk_sandbox','prefix'=>'jysk_enroll_','endpoint'=>$fixtureEndpoint],
+    'verifiedAt'=>gmdate('c'), 'authorityEvidenceSha256'=>str_repeat('a',64),
+    'organization'=>['taxNumber'=>'99000000-1-99','name'=>'Fiktív Kőszikla Sport Egylet',
+        'slug'=>'fiktiv-koszikla-sport-egylet','website_url'=>'https://koszikla.example','city'=>'Mintahely','category_label'=>'Sport'],
+    'references'=>$input['references'],
+];
+$manualInput['references']['jysk_enroll_impact_ledger.ngo_slug'] = 'canonical-slug';
+ksort($manualInput['references']);
+foreach (['csv'=>$manualCsv,'directory'=>$manualDirectory,'cardHistory'=>$manualHistory,'runtime'=>$runtimePath] as $kind => $path) {
+    $manualInput[$kind] = ['path'=>$path,'sha256'=>hash_file('sha256',$path)];
+}
+$manual = new SharityNgoCatalogEnrollment($db, 'jysk_sandbox', 'jysk_enroll_', $fixtureEndpoint);
+$oldTaxInput = $manualInput;
+$historicalCsv = $base . '/manual-historical-tax.csv';
+foreach (['99000000-2-99','99000000'] as $historicalTax) {
+    file_put_contents($historicalCsv, $manualCsvBytes . "2025,Independent Historical Name,Aktív,$historicalTax\n");
+    $oldTaxInput['csv'] = ['path'=>$historicalCsv,'sha256'=>hash_file('sha256',$historicalCsv)];
+    blocked(fn()=>$manual->plan($oldTaxInput), 'organization_identity_already_present');
+}
+file_put_contents($historicalCsv, $manualCsvBytes . "2025,Independent Historical Name,Aktív,99000000X\n");
+$oldTaxInput['csv'] = ['path'=>$historicalCsv,'sha256'=>hash_file('sha256',$historicalCsv)];
+check($manual->plan($oldTaxInput)['ngo_id'] > 0, 'malformed historical tax number does not create a match');
+$manualPlan = $manual->plan($manualInput);
+check($manual->plan($manualInput) === $manualPlan, 'ID and same preimage give deterministic plan');
+check($manual->status($manualPlan)['status'] === 'not-applied', 'planning is read-only');
+$manualId = $manualPlan['ngo_id'];
+q('INSERT INTO jysk_enroll_votes VALUES (2,?,?)', [$manualId,'synthetic occupied canonical reference']);
+check($manual->plan($manualInput)['ngo_id'] < $manualId, 'occupied canonical reference excludes ID');
+blocked(fn()=>$manual->apply($manualPlan,$manualPlan['digest'],false), 'plan_preimage_drift');
+q('DELETE FROM jysk_enroll_votes WHERE id=2');
+$conflictInput = $manualInput;
+$conflictInput['organization']['name'] = 'Fixture 1000';
+blocked(fn()=>$manual->plan($conflictInput), 'organization_identity_already_present');
+$invalidTaxInput = $manualInput;
+$invalidTaxInput['organization']['taxNumber'] = '99000000-1';
+blocked(fn()=>$manual->plan($invalidTaxInput), 'invalid_organization');
+$invalidSlugInput = $manualInput;
+$invalidSlugInput['organization']['slug'] = str_repeat('a', 129);
+blocked(fn()=>$manual->plan($invalidSlugInput), 'invalid_organization');
+$invalidNameInput = $manualInput;
+$invalidNameInput['organization']['name'] = '<b></b>';
+blocked(fn()=>$manual->plan($invalidNameInput), 'invalid_organization');
+$wrongEndpoint = new SharityNgoCatalogEnrollment(connection()->dbh, 'jysk_sandbox', 'jysk_enroll_', '127.0.0.1:1');
+blocked(fn()=>$wrongEndpoint->status($manualPlan), 'plan_integrity_mismatch');
+q("INSERT INTO jysk_enroll_impact_ledger VALUES ('fiktiv-koszikla-sport-egylet')");
+blocked(fn()=>$manual->apply($manualPlan,$manualPlan['digest'],false), 'historical_slug_reference');
+q("DELETE FROM jysk_enroll_impact_ledger WHERE ngo_slug='fiktiv-koszikla-sport-egylet'");
+blocked(fn()=>$manual->apply($manualPlan,str_repeat('0',64),false), 'exact_plan_approval_required');
+foreach ([
+    'INSERT INTO jysk_enroll_sharity_ngo_catalog ',
+    'INSERT INTO jysk_enroll_sharity_ngo_campaign_flags ',
+    'INSERT INTO jysk_enroll_sharity_ngo_operator_reservations ',
+    'COMMIT',
+] as $statement) {
+    $failure = new RejectedEnrollmentStatement('127.0.0.1',$cfg['user'],$cfg['password'],$cfg['database'],$cfg['port']);
+    $failure->rejectedPrefix = $statement;
+    $failedWriter = new SharityNgoCatalogEnrollment($failure, 'jysk_sandbox', 'jysk_enroll_', $fixtureEndpoint);
+    blocked(fn()=>$failedWriter->apply($manualPlan,$manualPlan['digest'],false),
+        $statement === 'COMMIT' ? 'commit_uncertain_run_status_on_new_connection' : 'enrollment_sql_failed');
+    check($manual->status($manualPlan)['status'] === 'not-applied'
+        && (int) q('SELECT COUNT(*) FROM jysk_enroll_sharity_ngo_catalog WHERE sharity_ngo_id=?',[$manualId])->fetch_row()[0] === 0
+        && (int) q('SELECT COUNT(*) FROM jysk_enroll_sharity_ngo_campaign_flags WHERE sharity_ngo_id=?',[$manualId])->fetch_row()[0] === 0,
+        'failed statement leaves no partial identity or flags');
+}
+check($manual->apply($manualPlan,$manualPlan['digest'],false)['status'] === 'committed-readback-required', 'catalog/flags/reservation commit');
+$manualReader = new SharityNgoCatalogEnrollment(connection()->dbh, 'jysk_sandbox', 'jysk_enroll_', $fixtureEndpoint);
+check($manualReader->status($manualPlan)['status'] === 'active', 'independent manual readback matches');
+check($manualReader->apply($manualPlan,$manualPlan['digest'],false)['status'] === 'active', 'same apply becomes read-only');
+blocked(fn()=>$manual->plan($manualInput), 'organization_identity_already_present');
+check($fresh->status($plan)['count'] === 8, 'legacy exact reservation status remains usable');
+$cardIdentities = impactshop_vb2026_registered_card_identities();
+check(($cardIdentities['fiktiv-koszikla-sport-egylet']['name'] ?? '') === 'Fiktív Kőszikla Sport Egylet'
+    && (int) $cardIdentities['fiktiv-koszikla-sport-egylet']['visible'] === 1, 'same canonical Card identity is projected');
+
+$manualCsvRows = impactshop_vb2026_parse_csv_rows($manualCsvBytes);
+check(impactshop_vb2026_upsert_catalog_rows($manualCsvRows, []) === true, 'full CSV import with both reservation lanes');
+check($manualReader->status($manualPlan)['status'] === 'active', 'subsequent full CSV leaves same ID, slug and flags');
+check($fresh->status($plan)['count'] === 8, 'subsequent full CSV preserves all eight legacy entries');
+foreach ([
+    ['Azonosító'=>(string) $manualId,'Név'=>'New Collision','Státusz'=>'Aktív'],
+    ['Azonosító'=>'2001','Név'=>'Fiktiv Koszikla Sport Egylet','Státusz'=>'Aktív'],
+    ['Azonosító'=>'2002','Név'=>'Distinct Name','Státusz'=>'Aktív','Adószám'=>'99000000-1-99'],
+    ['Azonosító'=>'2003','Név'=>'Different NGO','Státusz'=>'Aktív','Honlap'=>'https://www.koszikla.example/'],
+    ['Azonosító'=>'2004','Név'=>'Historical Tax Record','Státusz'=>'Aktív','Adószám'=>'99000000-2-99','Honlap'=>'https://historical.example'],
+    ['Azonosító'=>'2005','Név'=>'Historical Tax Core','Státusz'=>'Aktív','Adószám'=>'99000000','Honlap'=>'https://separate.example'],
+] as $collision) {
+    blocked(fn()=>impactshop_vb2026_upsert_catalog_rows([...$manualCsvRows,$collision], []),'catalog_reserved_identity_conflict');
+    check($manualReader->status($manualPlan)['status'] === 'active', 'conflicting source does not change binding');
+}
+check($manualReader->apply($manualPlan,$manualPlan['digest'],true)['status'] === 'committed-readback-required', 'retire exact same owned record');
+check($manual->status($manualPlan)['status'] === 'retired', 'retired reservation and ID retained');
+check(impactshop_vb2026_upsert_catalog_rows($manualCsvRows, []) === true, 'full CSV after retention rollback');
+check($manual->status($manualPlan)['status'] === 'retired'
+    && (int) impactshop_vb2026_registered_card_identities()['fiktiv-koszikla-sport-egylet']['visible'] === 0,
+    'later CSV does not reactivate retired Card');
+blocked(fn()=>$manual->plan($manualInput), 'organization_identity_already_present');
+q('DELETE FROM jysk_enroll_sharity_ngo_catalog WHERE sharity_ngo_id BETWEEN 1000 AND 1024');
+q('DELETE FROM jysk_enroll_sharity_ngo_campaign_flags WHERE sharity_ngo_id BETWEEN 1000 AND 1024');
+
 define('IMPACTSHOP_NGO_CATALOG_RECOVERY', true);
 $beforeRecovery = snapshot(); $beforeHttp = $httpReads;
 impactshop_vb2026_ensure_catalog_sync();
