@@ -917,6 +917,7 @@
 
   function renderCard(el, data, variant, cacheStatus, opts = {}) {
     el.lang = getLocale();
+    const identityOnly = data.amount === null && data.rank === null;
     const amount = data.amount || {};
     const slug = data.slug || "";
     const shareUrl =
@@ -1086,6 +1087,7 @@
         formattedAmount,
         amount,
         rank,
+        identityOnly,
         badgeLabel,
         badgeKey,
         shareUrl,
@@ -1140,8 +1142,10 @@
           </div>`
               : ""
           }
-          ${statsHtml}
-          <p class="impact-ngo-card__meta" data-ngo-money-note>${MONEY_COPY[getLocale()][0]}</p>
+          ${identityOnly ? "" : `
+            ${statsHtml}
+            <p class="impact-ngo-card__meta" data-ngo-money-note>${MONEY_COPY[getLocale()][0]}</p>
+          `}
           <div class="impact-ngo-card__actions">
             ${buildAction("impact-ngo-card__cta", iconLabel("shop", t("shop")), escapeHtml(baseShopUrl))}
             ${buildAction(
@@ -1261,6 +1265,7 @@
       formattedAmount,
       amount,
       rank,
+      identityOnly,
       shareUrl,
       ctaUrl,
       lastUpdated,
@@ -1280,17 +1285,17 @@
     el.innerHTML = `
       <div class="impact-ngo-card impact-ngo-card--widget">
         <div class="impact-ngo-card__widget-header">
-          <div class="impact-ngo-card__rank" data-rank="${rank}">${rankDisplay}</div>
+          ${identityOnly ? "" : `<div class="impact-ngo-card__rank" data-rank="${rank}">${rankDisplay}</div>`}
           <div>
             <p class="impact-ngo-card__title">${safeName}</p>
             ${badgeLabel ? `<span class="impact-ngo-card__badge impact-ngo-card__badge--${sanitizedBadgeKey}">${safeBadgeLabel}</span>` : ''}
-            <div class="impact-ngo-card__widget-amount">
+            ${identityOnly ? "" : `<div class="impact-ngo-card__widget-amount">
               <span>${t("collected")}</span>
               <strong>${safeFormattedAmount}</strong>
-            </div>
+            </div>`}
           </div>
         </div>
-        <p data-ngo-money-note>${MONEY_COPY[getLocale()][0]}</p>
+        ${identityOnly ? "" : `<p data-ngo-money-note>${MONEY_COPY[getLocale()][0]}</p>`}
         <a class="impact-ngo-card__widget-cta" href="${ctaUrl}" target="_blank" rel="noopener">
           ${t("supportCta")}
         </a>
