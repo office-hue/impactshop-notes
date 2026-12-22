@@ -1,3 +1,7 @@
+## 2026-12-22 — A #362-es Bástya-leltár checksumja
+
+A #371 tartalmi kiadása a konfigurációs checksum eltérése miatt megállt. A forrásjavítás a #362 pontos leltárához köti a companion fájlt és annak leltári hash-ét. A két útmutató forrásbájtja egyezik a #371 főági példányával. [Ellenőrzés és rollback](docs/protected-change-records/2026-12-22-ngo-guide-guard-config-checksum.md).
+
 ## 2026-12-21 — #2524 privát beszámoló forrás-Draft
 
 A privát piszkozat, módosítás és beküldés az aktív Civil Admin képviselethez és munkamenethez kötött. Szintetikus A és B a saját ügyét érte el. A keresztirányú, visszavont és önálló WP-admin hozzáférés zárva maradt. A 21/21 natív ellenőrzés és az egyfájlos Bástya-rollback sikerült. A rendezett DB-adat egyezik, a sémaeltérés vizsgálata függőben van. A #369 runtime a Draftban változatlan. [Bástya-bizonyíték](docs/bastion-guard-status.md).

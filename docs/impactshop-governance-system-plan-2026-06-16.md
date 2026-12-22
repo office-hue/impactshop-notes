@@ -1,3 +1,7 @@
+## 2026-12-22 — A #362-es Bástya-leltár checksumja
+
+A meglévő Bástya a konfigurációt és annak companion fájlját is ellenőrzi. A #362 elfogadott leltárához a három tárolt digest egymással egyező állapotba kerül. A védett leltár és az ellenőrzési szabály megmarad. [Kiadási nyugta és visszaállítás](protected-change-records/2026-12-22-ngo-guide-guard-config-checksum.md).
+
 ## 2026-12-21 — Egyidejű Profil-munkamenetmegújítás
 
 Csak a hiba nélküli, mindkét célidőben már egyező, zárolt aktív sor azonos megújítása nem reteszelhet tartósan. A pontos visszaolvasás és commit kötelező; a közös biztonsági kapu változatlan. [Teszt, kiadás és visszaállítás](protected-change-records/2026-12-21-profile-owner-renewal-race.md).
