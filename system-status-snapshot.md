@@ -1,3 +1,7 @@
+## 2026-12-22 — A #362-es Bástya-leltár checksumja
+
+A Guide #371 forrása főágon van. Az éles HTML-kiadás a checksum-eltérés miatt el sem indult. A helyi forrásjelölt a teljes hash-láncot egyezteti a meglévő Bástya-szabályokkal. [Védett változási rekord](docs/protected-change-records/2026-12-22-ngo-guide-guard-config-checksum.md).
+
 ## 2026-12-21 — #2524 privát beszámoló W0
 
 A forrás Draft felülvizsgálatra készült. Az elkülönített A/B kontroll és a natív 21/21 W0-próba sikerült. Az eredeti MU SHA-ja visszaállt, a #369 Payment-fájl lenyomata egyezett. A DB-visszatöltés után a 22 tábla és 167 rendezett sor egyezett. A natív sémaellenőrzés eltérést talált. A DB-visszaállítás elfogadása és a két gazdai átvétel nyitott. [Bástya-bizonyíték](docs/bastion-guard-status.md).
