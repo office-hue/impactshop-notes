@@ -1,3 +1,7 @@
+## 2026-12-22 — #2524 privát beszámoló W1
+
+A Civil Admin elkülönített W1 útja privát PDF-et fogad, forráshellyel ad szintetikus tervezetet, és ügyverzióhoz kötött NGO-jóváhagyást tárol. A beküldés külön művelet. A 66 natív WP és 19 összevont próba sikerült. A fájl-visszaállítás bájtazonos, a szintetikus adatbázis sémája és adatai egyeztek. [Bástya-bizonyíték](docs/protected-change-records/2026-12-22-civil-admin-w1.md).
+
 ## 2026-12-22 — A #362-es Bástya-leltár checksumja
 
 A #371 tartalmi kiadása a konfigurációs checksum eltérése miatt megállt. A forrásjavítás a #362 pontos leltárához köti a companion fájlt és annak leltári hash-ét. A két útmutató forrásbájtja egyezik a #371 főági példányával. [Ellenőrzés és rollback](docs/protected-change-records/2026-12-22-ngo-guide-guard-config-checksum.md).

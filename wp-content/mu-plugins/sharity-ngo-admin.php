@@ -2719,6 +2719,356 @@ function sharity_ngo_report_change(mysqli $db, array $scope, array $current, str
     return sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_project($updated, true)]);
 }
 
+// report-private-wire.php
+
+const SHARITY_NGO_REPORT_W1_FIXTURE_STATEMENT = 'Az átadás 2026 októberében történt.';
+const SHARITY_NGO_REPORT_W1_PDF_SHA256 = '32f7e177092adfaf4b8472557c13a8ad31c617f1f34bafc4d6c79a9c33d5c118';
+
+function sharity_ngo_report_w1_enabled(): bool
+{
+    return defined('SHARITY_NGO_REPORT_W1_SYNTHETIC') && SHARITY_NGO_REPORT_W1_SYNTHETIC === true
+        && in_array(wp_get_environment_type(), ['local', 'staging'], true);
+}
+
+function sharity_ngo_report_w1_version(mixed $value): bool
+{
+    return is_int($value) && $value >= 1 && $value < 4294967295;
+}
+
+function sharity_ngo_report_w1_upload(WP_REST_Request $request): array|WP_REST_Response
+{
+    $bytes = $request->get_body();
+    if (strlen($bytes) > SHARITY_ADVICE_MAX_BYTES) {
+        return sharity_ngo_admin_error('file_too_large', 413);
+    }
+    if (strtolower(trim((string) $request->get_header('content-type'))) !== 'application/octet-stream') {
+        return sharity_ngo_admin_error('unsupported_media', 415);
+    }
+    if (!preg_match('/\A"([1-9][0-9]{0,9})"\z/', trim((string) $request->get_header('if-match')), $match)
+        || !sharity_ngo_report_w1_version((int) $match[1])) {
+        return sharity_ngo_admin_error('invalid_report', 422);
+    }
+    if (sharity_ngo_admin_advice_file_type($bytes) !== 'application/pdf'
+        || !preg_match('/\A%PDF-[12]\.[0-9](?:\r\n|\r|\n)/', $bytes)
+        || !str_ends_with(rtrim($bytes, " \t\r\n\f"), '%%EOF')) {
+        return sharity_ngo_admin_error('invalid_report', 422);
+    }
+    return ['version' => (int) $match[1], 'bytes' => $bytes, 'sha256' => hash('sha256', $bytes)];
+}
+
+function sharity_ngo_report_w1_payload(WP_REST_Request $request, bool $approve): ?array
+{
+    if (strlen($request->get_body()) > 8192
+        || preg_match('/\Aapplication\/json(?:\s*;|\z)/i', (string) $request->get_header('content-type')) !== 1) {
+        return null;
+    }
+    $input = json_decode($request->get_body(), true, 4);
+    if (!is_array($input) || !sharity_ngo_report_w1_version($input['version'] ?? null)) {
+        return null;
+    }
+    ksort($input);
+    $keys = $approve ? ['draft_id', 'review_digest', 'version'] : ['request_id', 'version'];
+    if (array_keys($input) !== $keys) {
+        return null;
+    }
+    $id = $input[$approve ? 'draft_id' : 'request_id'];
+    if (!is_string($id) || !preg_match('/\A[a-f0-9]{32}\z/', $id)
+        || ($approve && (!is_string($input['review_digest']) || !preg_match('/\A[a-f0-9]{64}\z/', $input['review_digest'])))) {
+        return null;
+    }
+    return $input;
+}
+
+function sharity_ngo_report_w1_draft(string $draftId, array $report, array $evidence, array $caseScope): ?array
+{
+    $source = $evidence[1] ?? null;
+    if ($report['period'] !== '2026-10' || $report['narrative'] !== SHARITY_NGO_REPORT_W1_FIXTURE_STATEMENT
+        || $source === null || !hash_equals(SHARITY_NGO_REPORT_W1_PDF_SHA256, $source['sha256'])) {
+        return null;
+    }
+    $draft = [
+        'draft_id' => $draftId,
+        'report_version' => (int) $report['version'],
+        'narrative' => 'Az NGO közlése szerint az átadás 2026 októberében történt. '
+            . 'A bizonylat összesen 12 illusztrációs készlet átadását rögzíti.',
+        'evidence' => [['slot' => 1, 'revision' => (int) $source['revision']]],
+        'sources' => [['label' => 'E1', 'location' => '1. oldal, 3. sor']],
+        'uncertainty' => ['A tényleges felhasználás, a kedvezményezettek létszáma és a teljes költség nem ismert.'],
+        'missing' => [],
+    ];
+    $versions = array_values(array_map(static fn(array $row) => [(int) $row['slot'], (int) $row['revision'], $row['sha256']], $evidence));
+    $draft['review_digest'] = hash('sha256', json_encode([1, $caseScope, $report['period'], $report['narrative'], $draft, $versions], JSON_THROW_ON_ERROR));
+    return $draft;
+}
+
+// report-private-store.php
+
+const SHARITY_NGO_REPORT_W1_SCOPE = 'ngo_id = ? AND representation_id = ? AND grant_hash = ? AND report_id = ?';
+
+function sharity_ngo_report_w1_tables(): array
+{
+    global $wpdb;
+    return [
+        'evidence' => $wpdb->prefix . 'sharity_ngo_report_evidence',
+        'drafts' => $wpdb->prefix . 'sharity_ngo_report_drafts',
+    ];
+}
+
+function sharity_ngo_report_w1_root(): string
+{
+    $configured = defined('SHARITY_NGO_REPORT_W1_FILE_ROOT') ? SHARITY_NGO_REPORT_W1_FILE_ROOT : null;
+    $root = is_string($configured) && str_starts_with($configured, '/') ? realpath($configured) : false;
+    $wpRoot = realpath(ABSPATH);
+    $docRoot = empty($_SERVER['DOCUMENT_ROOT']) ? $wpRoot : realpath($_SERVER['DOCUMENT_ROOT']);
+    if ($root === false || $wpRoot === false || $docRoot === false || $root === '/'
+        || $root !== rtrim($configured, '/') || !is_dir($root) || !is_writable($root)
+        || (fileperms($root) & 0777) !== 0700) {
+        throw new RuntimeException('Invalid private report storage.');
+    }
+    foreach ([$wpRoot, $docRoot] as $webRoot) {
+        if (str_starts_with($root . '/', rtrim($webRoot, '/') . '/')) {
+            throw new RuntimeException('Report storage must be outside the web root.');
+        }
+    }
+    if (defined('SHARITY_NGO_ADVICE_FILE_ROOT')) {
+        $adviceRoot = realpath(SHARITY_NGO_ADVICE_FILE_ROOT);
+        if ($adviceRoot !== false && (str_starts_with($root . '/', rtrim($adviceRoot, '/') . '/')
+            || str_starts_with($adviceRoot . '/', $root . '/'))) {
+            throw new RuntimeException('Report storage must be separate from Advice.');
+        }
+    }
+    return $root;
+}
+
+function sharity_ngo_report_w1_schema(string $database): void
+{
+    $db = sharity_ngo_admin_advice_db();
+    sharity_ngo_report_require_stage_database($db, $database);
+    if (!sharity_ngo_report_w1_enabled() || (sharity_ngo_report_stage_config()['database'] ?? null) !== $database) {
+        throw new RuntimeException('Synthetic report stage is disabled.');
+    }
+    sharity_ngo_report_w1_root();
+    ['evidence' => $evidence, 'drafts' => $drafts] = sharity_ngo_report_w1_tables();
+    $scope = 'ngo_id bigint unsigned NOT NULL, representation_id bigint unsigned NOT NULL,
+        grant_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        report_id char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL';
+    if (!$db->query("CREATE TABLE IF NOT EXISTS {$evidence} (
+        {$scope},
+        slot tinyint unsigned NOT NULL,
+        revision int unsigned NOT NULL,
+        input_version int unsigned NOT NULL,
+        file_key char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        sha256 char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        size_bytes int unsigned NOT NULL,
+        PRIMARY KEY (ngo_id, representation_id, grant_hash, report_id, slot)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+        || !$db->query("CREATE TABLE IF NOT EXISTS {$drafts} (
+        {$scope},
+        draft_id char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        sequence_id bigint unsigned NOT NULL AUTO_INCREMENT,
+        report_version int unsigned NOT NULL,
+        payload text NOT NULL,
+        approved_version int unsigned NULL,
+        approved_at datetime NULL,
+        PRIMARY KEY (ngo_id, representation_id, grant_hash, report_id, draft_id),
+        UNIQUE KEY sequence_id (sequence_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
+        throw new RuntimeException('Private report schema unavailable.');
+    }
+    sharity_ngo_admin_advice_check_engines($db, [$evidence, $drafts]);
+    foreach ([$evidence => 'slot', $drafts => 'draft_id'] as $table => $lastColumn) {
+        $key = sharity_ngo_admin_advice_rows($db, "SHOW INDEX FROM {$table} WHERE Key_name = 'PRIMARY'");
+        usort($key, static fn(array $left, array $right) => (int) $left['Seq_in_index'] <=> (int) $right['Seq_in_index']);
+        if (array_column($key, 'Column_name') !== ['ngo_id', 'representation_id', 'grant_hash', 'report_id', $lastColumn]
+            || array_filter($key, static fn(array $part) => $part['Sub_part'] !== null)) {
+            throw new RuntimeException('Unexpected private report scope key.');
+        }
+    }
+}
+
+function sharity_ngo_report_w1_evidence(mysqli $db, array $keys): array
+{
+    $table = sharity_ngo_report_w1_tables()['evidence'];
+    $where = SHARITY_NGO_REPORT_W1_SCOPE;
+    $rows = sharity_ngo_admin_advice_rows($db,
+        "SELECT slot, revision, input_version, file_key, sha256, size_bytes FROM {$table} WHERE {$where} ORDER BY slot",
+        $keys);
+    return array_column($rows, null, 'slot');
+}
+
+function sharity_ngo_report_w1_evidence_view(array $row): array
+{
+    return ['slot' => (int) $row['slot'], 'revision' => (int) $row['revision'],
+        'mime' => 'application/pdf', 'size_bytes' => (int) $row['size_bytes']];
+}
+
+function sharity_ngo_report_w1_bytes(array $row): string
+{
+    if (!preg_match('/\A[a-f0-9]{32}\z/', $row['file_key'])) {
+        throw new RuntimeException('Invalid private report attachment address.');
+    }
+    return sharity_ngo_admin_advice_file_read(sharity_ngo_report_w1_root() . '/' . $row['file_key'] . '.pdf',
+        (int) $row['size_bytes'], $row['sha256']);
+}
+
+function sharity_ngo_report_w1_detail(mysqli $db, array $keys, array $report): array
+{
+    $table = sharity_ngo_report_w1_tables()['drafts'];
+    $where = SHARITY_NGO_REPORT_W1_SCOPE;
+    $detail = sharity_ngo_report_project($report, true);
+    $approval = sharity_ngo_admin_advice_rows($db,
+        "SELECT draft_id FROM {$table} WHERE {$where} AND approved_version = ? LIMIT 2", [...$keys, $detail['version']]);
+    if (count($approval) > 1) {
+        throw new RuntimeException('Ambiguous report approval.');
+    }
+    if ($approval !== []) {
+        $detail['approval'] = ['draft_id' => $approval[0]['draft_id'], 'report_version' => $detail['version']];
+    }
+    return $detail;
+}
+
+function sharity_ngo_report_w1_evidence_route(
+    mysqli $db, array $keys, array $report, WP_REST_Request $request, string $operation, int $expires
+): WP_REST_Response {
+    $rows = sharity_ngo_report_w1_evidence($db, $keys);
+    $version = (int) $report['version'];
+    if ($operation === 'evidence_list') {
+        return sharity_ngo_admin_response(['ok' => true, 'version' => $version,
+            'evidence' => array_values(array_map('sharity_ngo_report_w1_evidence_view', $rows))]);
+    }
+    $slot = (int) ($request->get_url_params()['slot'] ?? 0);
+    $existing = $rows[$slot] ?? null;
+    if ($operation === 'evidence_get') {
+        return $existing === null ? sharity_ngo_admin_error('report_not_found', 404)
+            : new Sharity_NGO_Advice_Download(sharity_ngo_report_w1_bytes($existing), 'application/pdf', $slot);
+    }
+    if ($slot < 1 || $slot > 3) {
+        return sharity_ngo_admin_error('report_not_found', 404);
+    }
+    $input = sharity_ngo_report_w1_upload($request);
+    if ($input instanceof WP_REST_Response) {
+        return $input;
+    }
+    if ($report['state'] !== 'draft') {
+        return sharity_ngo_admin_error('report_conflict', 409);
+    }
+    $same = $existing !== null && hash_equals($existing['sha256'], $input['sha256']);
+    if ($same && ($version === $input['version']
+        || ($version === $input['version'] + 1 && (int) $existing['input_version'] === $input['version']))) {
+        sharity_ngo_report_w1_bytes($existing);
+        return sharity_ngo_admin_response(['ok' => true, 'version' => $version,
+            'evidence' => sharity_ngo_report_w1_evidence_view($existing)]);
+    }
+    if ($version !== $input['version']) {
+        return sharity_ngo_admin_error('report_conflict', 409);
+    }
+
+    $fileKey = bin2hex(random_bytes(16));
+    $revision = $existing === null ? 1 : (int) $existing['revision'] + 1;
+    $size = strlen($input['bytes']);
+    $path = sharity_ngo_report_w1_root() . '/' . $fileKey . '.pdf';
+    sharity_ngo_admin_advice_file_put($path, $input['bytes']);
+    sharity_ngo_admin_advice_file_read($path, $size, $input['sha256']);
+    // Keep an unreferenced private file on uncertain commit. Fixture teardown owns cleanup.
+    if ($expires <= time()) {
+        return sharity_ngo_admin_error('unauthorized', 401);
+    }
+    $evidence = sharity_ngo_report_w1_tables()['evidence'];
+    $where = SHARITY_NGO_REPORT_W1_SCOPE;
+    $write = $existing === null
+        ? sharity_ngo_admin_advice_query($db, "INSERT INTO {$evidence}
+            (ngo_id, representation_id, grant_hash, report_id, slot, revision, input_version, file_key, sha256, size_bytes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [...$keys, $slot, $revision, $version, $fileKey, $input['sha256'], $size])
+        : sharity_ngo_admin_advice_query($db, "UPDATE {$evidence}
+            SET revision = ?, input_version = ?, file_key = ?, sha256 = ?, size_bytes = ?
+            WHERE {$where} AND slot = ? AND revision = ?",
+            [$revision, $version, $fileKey, $input['sha256'], $size, ...$keys, $slot, $existing['revision']]);
+    $table = sharity_ngo_report_table();
+    $update = sharity_ngo_admin_advice_query($db, "UPDATE {$table} SET version = version + 1
+        WHERE {$where} AND version = ? AND state = 'draft'", [...$keys, $version]);
+    if ($write->affected_rows !== 1 || $update->affected_rows !== 1) {
+        throw new RuntimeException('Private report attachment update could not be verified.');
+    }
+    return sharity_ngo_admin_response(['ok' => true, 'version' => $version + 1,
+        'evidence' => sharity_ngo_report_w1_evidence_view(['slot' => $slot, 'revision' => $revision, 'size_bytes' => $size])],
+        $existing === null ? 201 : 200);
+}
+
+function sharity_ngo_report_w1_draft_route(
+    mysqli $db, array $keys, array $report, WP_REST_Request $request, string $operation, int $expires
+): WP_REST_Response {
+    $version = (int) $report['version'];
+    $read = $operation === 'draft_get';
+    $approve = $operation === 'draft_approve';
+    $input = $read ? [] : sharity_ngo_report_w1_payload($request, $approve);
+    if ($input === null) {
+        return sharity_ngo_admin_error('invalid_report', 422);
+    }
+    $table = sharity_ngo_report_w1_tables()['drafts'];
+    $where = SHARITY_NGO_REPORT_W1_SCOPE;
+    $stored = $read ? null : (sharity_ngo_admin_advice_rows($db,
+        "SELECT draft_id, report_version, payload, approved_version FROM {$table} WHERE {$where} AND draft_id = ?",
+        [...$keys, $input[$approve ? 'draft_id' : 'request_id']])[0] ?? null);
+    $active = $report['state'] === 'draft' ? (sharity_ngo_admin_advice_rows($db,
+        "SELECT draft_id, payload FROM {$table} WHERE {$where} AND report_version = ? ORDER BY sequence_id DESC LIMIT 1",
+        [...$keys, $version])[0] ?? null) : null;
+
+    if ($read) {
+        return $active === null ? sharity_ngo_admin_error('report_not_found', 404)
+            : sharity_ngo_admin_response(['ok' => true, 'draft' => json_decode($active['payload'], true, 8, JSON_THROW_ON_ERROR)]);
+    }
+    if ($stored !== null && (int) $stored['report_version'] === $input['version']) {
+        $savedDraft = json_decode($stored['payload'], true, 8, JSON_THROW_ON_ERROR);
+        if (!$approve) {
+            return sharity_ngo_admin_response(['ok' => true, 'draft' => $savedDraft]);
+        }
+        if ($report['state'] === 'draft' && (int) $stored['approved_version'] === $version
+            && hash_equals($savedDraft['review_digest'], $input['review_digest'])) {
+            return sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_w1_detail($db, $keys, $report)]);
+        }
+    }
+    if ($report['state'] !== 'draft' || $input['version'] !== $version || (!$approve && $stored !== null)) {
+        return sharity_ngo_admin_error('report_conflict', 409);
+    }
+    if ($approve && ($stored === null || $active === null || $active['draft_id'] !== $stored['draft_id'])) {
+        return sharity_ngo_admin_error('preview_changed', 409);
+    }
+    $evidence = sharity_ngo_report_w1_evidence($db, $keys);
+    $draft = sharity_ngo_report_w1_draft($input[$approve ? 'draft_id' : 'request_id'], $report, $evidence, $keys);
+    if ($draft === null) {
+        return $approve ? sharity_ngo_admin_error('preview_changed', 409) : sharity_ngo_admin_error('report_unavailable', 503);
+    }
+    // Only the pinned synthetic evidence is supplied to the offline replay.
+    sharity_ngo_report_w1_bytes($evidence[1]);
+    if ($expires <= time()) {
+        return sharity_ngo_admin_error('unauthorized', 401);
+    }
+    if (!$approve) {
+        sharity_ngo_admin_advice_query($db, "INSERT INTO {$table}
+            (ngo_id, representation_id, grant_hash, report_id, draft_id, report_version, payload)
+            VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [...$keys, $draft['draft_id'], $version, json_encode($draft, JSON_THROW_ON_ERROR)]);
+        return sharity_ngo_admin_response(['ok' => true, 'draft' => $draft], 201);
+    }
+    if (!isset($savedDraft) || $savedDraft !== $draft || !hash_equals($draft['review_digest'], $input['review_digest'])) {
+        return sharity_ngo_admin_error('preview_changed', 409);
+    }
+    $result = sharity_ngo_report_change($db, array_slice($keys, 0, 3), $report, 'edit',
+        ['version' => $version, 'period' => $report['period'], 'narrative' => $draft['narrative']]);
+    if ($result->get_status() !== 200) {
+        return $result;
+    }
+    $audit = sharity_ngo_admin_advice_query($db, "UPDATE {$table}
+        SET approved_version = ?, approved_at = UTC_TIMESTAMP()
+        WHERE {$where} AND draft_id = ? AND approved_version IS NULL", [$version + 1, ...$keys, $draft['draft_id']]);
+    if ($audit->affected_rows !== 1) {
+        throw new RuntimeException('Private report approval could not be verified.');
+    }
+    $updated = $result->get_data()['report'];
+    return sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_w1_detail($db, $keys, $updated)]);
+}
+
 // report-routes.php
 
 function sharity_ngo_report_stage_config(): ?array
@@ -2775,7 +3125,9 @@ function sharity_ngo_report_payload(WP_REST_Request $request, string $operation)
 function sharity_ngo_report_route(WP_REST_Request $request, string $operation): WP_REST_Response
 {
     $config = sharity_ngo_report_stage_config();
-    if ($config === null) {
+    $privateOperation = str_starts_with($operation, 'evidence_') || str_starts_with($operation, 'draft_');
+    $privateEnabled = $config !== null && sharity_ngo_report_w1_enabled();
+    if ($config === null || ($privateOperation && !$privateEnabled)) {
         return sharity_ngo_admin_error('report_not_found', 404);
     }
     try {
@@ -2805,8 +3157,10 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
         sharity_ngo_admin_advice_check_engines($db, [
             sharity_ngo_report_table(), $tables['representation'], $tables['catalog'],
             impactshop_identity_owner_grant_table(), $authTable,
+            ...($privateEnabled && ($privateOperation || $operation === 'read')
+                ? array_values(sharity_ngo_report_w1_tables()) : []),
         ]);
-        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $authTable): WP_REST_Response {
+        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $authTable, $privateOperation, $privateEnabled): WP_REST_Response {
             global $wpdb;
             $thread = $db->thread_id;
             $active = ImpactShop_Sharity_Web_Session::owner_grant_active($session['owner_grant_hash'], $session['pseudo_id'], true);
@@ -2849,9 +3203,18 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
             if ($expires <= time()) {
                 return sharity_ngo_admin_error('unauthorized', 401);
             }
-            return $operation === 'read'
-                ? sharity_ngo_admin_response(['ok' => true, 'report' => sharity_ngo_report_project($row, true)])
-                : sharity_ngo_report_change($db, $keys, $row, $operation, $input);
+            $caseKeys = [...$keys, $row['report_id']];
+            if ($privateOperation) {
+                return str_starts_with($operation, 'evidence_')
+                    ? sharity_ngo_report_w1_evidence_route($db, $caseKeys, $row, $request, $operation, $expires)
+                    : sharity_ngo_report_w1_draft_route($db, $caseKeys, $row, $request, $operation, $expires);
+            }
+            if ($operation === 'read') {
+                $detail = $privateEnabled ? sharity_ngo_report_w1_detail($db, $caseKeys, $row)
+                    : sharity_ngo_report_project($row, true);
+                return sharity_ngo_admin_response(['ok' => true, 'report' => $detail]);
+            }
+            return sharity_ngo_report_change($db, $keys, $row, $operation, $input);
         });
     } catch (Throwable $failure) {
         return sharity_ngo_admin_error('report_unavailable', 503);
@@ -2865,12 +3228,21 @@ add_action('rest_api_init', static function (): void {
     $base = '/ngo-admin/reports';
     $collection = $base . '/(?P<ngo_id>[1-9][0-9]*)/cases';
     $detail = $collection . '/(?P<report_id>[a-f0-9]{32})';
-    foreach ([
+    $reportRoutes = [
         $base => ['GET' => 'scope'],
         $collection => ['GET' => 'list', 'POST' => 'create'],
         $detail => ['GET' => 'read', 'PATCH' => 'edit'],
         $detail . '/submit' => ['POST' => 'submit'],
-    ] as $route => $methods) {
+    ];
+    if (sharity_ngo_report_w1_enabled()) {
+        $reportRoutes += [
+            $detail . '/evidence' => ['GET' => 'evidence_list'],
+            $detail . '/evidence/(?P<slot>[1-3])' => ['PUT' => 'evidence_put', 'GET' => 'evidence_get'],
+            $detail . '/draft' => ['POST' => 'draft_create', 'GET' => 'draft_get'],
+            $detail . '/draft/approve' => ['POST' => 'draft_approve'],
+        ];
+    }
+    foreach ($reportRoutes as $route => $methods) {
         $handlers = [];
         foreach ($methods as $method => $operation) {
             $handlers[] = ['methods' => $method, 'permission_callback' => '__return_true',
@@ -2887,5 +3259,12 @@ if (defined('WP_CLI') && WP_CLI) {
         }
         sharity_ngo_report_schema($args[0]);
         WP_CLI::success('Az elkülönített beszámolótár sémája ellenőrizve.');
+    }, ['synopsis' => '<database> [--apply]']);
+    WP_CLI::add_command('sharity ngo-admin report-w1-stage-schema', static function (array $args, array $options): void {
+        if (count($args) !== 1 || !isset($options['apply']) || !sharity_ngo_report_stage_database($args[0])) {
+            WP_CLI::error('Add meg az elkülönített W1 tesztadatbázis nevét és a --apply kapcsolót.');
+        }
+        sharity_ngo_report_w1_schema($args[0]);
+        WP_CLI::success('Az elkülönített W1 beszámolótár sémája ellenőrizve.');
     }, ['synopsis' => '<database> [--apply]']);
 }

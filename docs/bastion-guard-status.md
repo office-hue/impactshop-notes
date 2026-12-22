@@ -1,3 +1,7 @@
+## 2026-12-22 — Civil Admin privát beszámoló W1
+
+A két W1 riportmodul a meglévő, egyfájlos Civil Admin Bástya-utat használja. A 66 natív WP és 19 összevont ellenőrzés, az exact MU-rollback és a szintetikus DB-visszaállítás igazolt. [Védett változási rekord](protected-change-records/2026-12-22-civil-admin-w1.md).
+
 ## 2026-12-21 — Civil Admin privát beszámoló W0
 
 Érintett védett dokumentum a `docs/bastion-guard-status.md`. A bejegyzés a forrás-Draft ellenőrzési nyugtája.
