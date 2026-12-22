@@ -1,6 +1,8 @@
 <?php
 
 const SHARITY_NGO_REPORT_W1_FIXTURE_STATEMENT = 'Az átadás 2026 októberében történt.';
+const SHARITY_NGO_REPORT_W1_FIXTURE_DRAFT_TEXT = 'Az NGO közlése szerint az átadás 2026 októberében történt. '
+    . 'A bizonylat összesen 12 illusztrációs készlet átadását rögzíti.';
 const SHARITY_NGO_REPORT_W1_PDF_SHA256 = '32f7e177092adfaf4b8472557c13a8ad31c617f1f34bafc4d6c79a9c33d5c118';
 
 function sharity_ngo_report_w1_enabled(): bool
@@ -68,8 +70,7 @@ function sharity_ngo_report_w1_draft(string $draftId, array $report, array $evid
     $draft = [
         'draft_id' => $draftId,
         'report_version' => (int) $report['version'],
-        'narrative' => 'Az NGO közlése szerint az átadás 2026 októberében történt. '
-            . 'A bizonylat összesen 12 illusztrációs készlet átadását rögzíti.',
+        'narrative' => SHARITY_NGO_REPORT_W1_FIXTURE_DRAFT_TEXT,
         'evidence' => [['slot' => 1, 'revision' => (int) $source['revision']]],
         'sources' => [['label' => 'E1', 'location' => '1. oldal, 3. sor']],
         'uncertainty' => ['A tényleges felhasználás, a kedvezményezettek létszáma és a teljes költség nem ismert.'],
