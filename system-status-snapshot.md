@@ -2644,3 +2644,6 @@ A forrásjelölt kizárólag az elkülönített Preview célon engedi a szinteti
 ## 2026-12-21 — Dognet későn érkező első jelentés
 
 A helyi Payment-forrásjelölt az ellenőrzött Dognet NGO-úton a vásárláskori kampányt és csatornát ellenőrzi. Az eredeti civilazonosítót a meglévő vásárlási kötés tárolja. A PHP adapterpróba sikeres. A natív adatbázispróba, a normál Shopping intent új producerformája és a WordPress kiadása függőben van. [Védett változás](docs/protected-change-records/2026-12-21-dognet-historical-intent.md).
+## 2026-12-22 — Impact Shop Civil útmutató
+
+A jóváhagyott magyar és angol kifizetési szöveg és GYIK forrásjelöltje kész. A két élő előd natív hash-e és a helyi exact visszaállítási próba igazolt. A forráskiadás és a két nyilvános visszaolvasás függő. [Kiadási rekord](docs/protected-change-records/2026-12-22-ngo-guide-payout-copy.md).

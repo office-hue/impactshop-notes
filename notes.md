@@ -9076,3 +9076,6 @@ Helyi WordPress-forrásjelölt a közös Shopping GET szerkesztett ajánlatára.
 ## 2026-12-21 — Dognet partner-életciklus
 
 Külön Payment-ág az első jelentés vásárláskori kampánykötéséhez. Az eredeti kézi és jóváírt tételek védelméhez a meglévő ledger és ismétlésgát az irányadó. [Fájlkör és kiadási előkép](docs/protected-change-records/2026-12-21-dognet-historical-intent.md).
+## 2026-12-22 — A Civil útmutató kifizetési szövege
+
+Két jóváhagyott magyar és angol HTML-sablon a jelenlegi éles elődre szűkítve. A főági, még kiadatlan havi és szintbónusz-változat az eredeti commitban megmaradt. Kiadás a két fájl exact main és Bástya-egyezése, majd a nyilvános HU/EN ellenőrzés után jelölhető sikeresnek.
