@@ -1,3 +1,7 @@
+## 2026-12-22 — Civil Admin W2 anonim kivonat
+
+A W2 elkülönített MU forrás-előkép és a W1 előd két pontos lenyomata a [védett változási rekordban](protected-change-records/2026-12-22-civil-admin-w2.md) található. Az ellenőrzés a jóváhagyási revíziót, az anonim mezőket és a visszavonás utáni zárást fedi. Az új natív fájl- és adatbázis-visszaállítást a külön próbában kell visszaolvasni.
+
 ## 2026-12-22 — Civil Admin privát beszámoló W1
 
 A két W1 riportmodul a meglévő, egyfájlos Civil Admin Bástya-utat használja. A 66 natív WP és 19 összevont ellenőrzés, az exact MU-rollback és a szintetikus DB-visszaállítás igazolt. [Védett változási rekord](protected-change-records/2026-12-22-civil-admin-w1.md).
