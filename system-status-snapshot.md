@@ -1,3 +1,7 @@
+## 2026-12-23 — #2524 zárt vállalati W3 előkép
+
+A 135 csomagolt és 34 elkülönített írópróba sikeres. A #374 előd és a pontos W3 Web fogyasztó mellett az új páros WordPress/MySQL nyugta függő. [Védett változási rekord](docs/protected-change-records/2026-12-23-civil-admin-w3-company-closed.md).
+
 ## 2026-12-22 — #2524 W2 forrás-előkép
 
 A W1 PDF-fixture-rel 119 csomagolt ellenőrzés sikerült. Az elkülönített W2 natív ismétlés függő. A tiszta ügy normál automatikus ágának szerveroldalon ellenőrzött jelzésforrása még nyitott. [Védett változási rekord](docs/protected-change-records/2026-12-22-civil-admin-w2.md).
