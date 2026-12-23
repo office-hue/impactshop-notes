@@ -1,3 +1,7 @@
+## 2026-12-23 — #2524 zárt vállalati W3 előkép
+
+A zárt W3 `scope` és `annual` olvasó, valamint a próbára szánt verziózott kijelölésíró a #374 alapra került. A postaláda és a worker nem része a MU-szeletnek. [Védett változási rekord](docs/protected-change-records/2026-12-23-civil-admin-w3-company-closed.md).
+
 ## 2026-12-22 — #2524 W2 anonim kivonat
 
 A W2 saját WordPress-előképe a W1 főági alapra épül. A privát előnézet pontos revízióhoz és lenyomathoz kötött. A szintetikus `clear`, `hold`, NGO-jóváhagyás, anonim olvasás és visszavonás szerződése célzott próbát kapott. [Védett változási rekord](docs/protected-change-records/2026-12-22-civil-admin-w2.md).

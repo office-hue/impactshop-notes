@@ -1,3 +1,7 @@
+## 2026-12-23 — #2524 zárt vállalati W3 előkép
+
+A három szintetikus vállalati modul a meglévő egyfájlos Civil Admin Bástya-úton épül be. Az exact #374 előd, a célzott W3 wire és a visszaállítás a [védett változási rekordban](protected-change-records/2026-12-23-civil-admin-w3-company-closed.md) szerepel.
+
 ## 2026-12-22 — Civil Admin W2 anonim kivonat
 
 A W2 elkülönített MU forrás-előkép és a W1 előd két pontos lenyomata a [védett változási rekordban](protected-change-records/2026-12-22-civil-admin-w2.md) található. Az ellenőrzés a jóváhagyási revíziót, az anonim mezőket és a visszavonás utáni zárást fedi. Az új natív fájl- és adatbázis-visszaállítást a külön próbában kell visszaolvasni.
