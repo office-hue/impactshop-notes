@@ -1,3 +1,7 @@
+## 2026-12-22 — #2524 W2 forrás-előkép
+
+A W1 PDF-fixture-rel 119 csomagolt ellenőrzés sikerült. Az elkülönített W2 natív ismétlés függő. A tiszta ügy normál automatikus ágának szerveroldalon ellenőrzött jelzésforrása még nyitott. [Védett változási rekord](docs/protected-change-records/2026-12-22-civil-admin-w2.md).
+
 ## 2026-12-22 — #2524 privát beszámoló W1
 
 A forrásjelölt elkészült az egyfájlos W0 alapra. Natív szintetikus WordPress REST 66/66, komponált Web–WordPress 19/19, 59 helyi kérés és nulla külső hívás. A W0 előd-fájl és a 22 táblás, 167 soros szintetikus adatbázis visszaállítása igazolt. Az éles képviseleti és Impact Shop átvétel függő. [Bástya-bizonyíték](docs/protected-change-records/2026-12-22-civil-admin-w1.md).

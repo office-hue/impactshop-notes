@@ -29,6 +29,8 @@ MODULES = (
     "report-store.php",
     "report-private-wire.php",
     "report-private-store.php",
+    "report-public-wire.php",
+    "report-publication.php",
     "report-routes.php",
 )
 HEADER = b"""<?php

@@ -51,12 +51,34 @@ function sharity_ngo_report_payload(WP_REST_Request $request, string $operation)
     return $input;
 }
 
+function sharity_ngo_report_lock_session(mysqli $db, array $session): bool
+{
+    global $wpdb;
+    if ($db !== $wpdb->dbh || !is_string($session['pseudo_id'] ?? null)
+        || !is_string($session['session_hash'] ?? null) || !is_string($session['expires_at_utc'] ?? null)
+        || !is_callable(['ImpactShop_Sharity_Web_Session', 'owner_grant_active'])) {
+        throw new RuntimeException('Report session cannot be verified in this transaction.');
+    }
+    $authTable = $wpdb->prefix . 'impact_sharity_web_sessions';
+    $thread = $db->thread_id;
+    $active = ImpactShop_Sharity_Web_Session::owner_grant_active($session['owner_grant_hash'], $session['pseudo_id'], true);
+    if ($active === null || $db !== $wpdb->dbh || $thread !== $db->thread_id) {
+        throw new RuntimeException('Report grant cannot be verified in this transaction.');
+    }
+    return $active && sharity_ngo_admin_advice_rows($db,
+        "SELECT session_hash FROM {$authTable} WHERE session_hash = ? AND subject_ref = ? AND owner_grant_hash = ?
+         AND status = 'active' AND expires_at_utc > UTC_TIMESTAMP() AND ? > UTC_TIMESTAMP() FOR UPDATE",
+        [$session['session_hash'], $session['subject_ref'], $session['owner_grant_hash'], $session['expires_at_utc']]) !== [];
+}
+
 function sharity_ngo_report_route(WP_REST_Request $request, string $operation): WP_REST_Response
 {
     $config = sharity_ngo_report_stage_config();
     $privateOperation = str_starts_with($operation, 'evidence_') || str_starts_with($operation, 'draft_');
+    $publicationOperation = str_starts_with($operation, 'publication_');
     $privateEnabled = $config !== null && sharity_ngo_report_w1_enabled();
-    if ($config === null || ($privateOperation && !$privateEnabled)) {
+    if ($config === null || ($privateOperation && !$privateEnabled)
+        || ($publicationOperation && !sharity_ngo_report_w2_enabled())) {
         return sharity_ngo_admin_error('report_not_found', 404);
     }
     try {
@@ -88,18 +110,10 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
             impactshop_identity_owner_grant_table(), $authTable,
             ...($privateEnabled && ($privateOperation || $operation === 'read')
                 ? array_values(sharity_ngo_report_w1_tables()) : []),
+            ...($publicationOperation ? [sharity_ngo_report_w2_table()] : []),
         ]);
-        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $authTable, $privateOperation, $privateEnabled): WP_REST_Response {
-            global $wpdb;
-            $thread = $db->thread_id;
-            $active = ImpactShop_Sharity_Web_Session::owner_grant_active($session['owner_grant_hash'], $session['pseudo_id'], true);
-            if ($active === null || $db !== $wpdb->dbh || $thread !== $db->thread_id) {
-                throw new RuntimeException('Report grant cannot be verified in this transaction.');
-            }
-            if (!$active || !sharity_ngo_admin_advice_rows($db,
-                "SELECT session_hash FROM {$authTable} WHERE session_hash = ? AND subject_ref = ? AND owner_grant_hash = ?
-                 AND status = 'active' AND expires_at_utc > UTC_TIMESTAMP() AND ? > UTC_TIMESTAMP() FOR UPDATE",
-                [$session['session_hash'], $session['subject_ref'], $session['owner_grant_hash'], $session['expires_at_utc']])) {
+        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $privateOperation, $privateEnabled, $publicationOperation): WP_REST_Response {
+            if (!sharity_ngo_report_lock_session($db, $session)) {
                 return sharity_ngo_admin_error('unauthorized', 401);
             }
             $params = $request->get_url_params();
@@ -133,6 +147,9 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
                 return sharity_ngo_admin_error('unauthorized', 401);
             }
             $caseKeys = [...$keys, $row['report_id']];
+            if ($publicationOperation) {
+                return sharity_ngo_report_w2_writer($db, $caseKeys, $row, $request, $operation, $expires);
+            }
             if ($privateOperation) {
                 return str_starts_with($operation, 'evidence_')
                     ? sharity_ngo_report_w1_evidence_route($db, $caseKeys, $row, $request, $operation, $expires)
@@ -169,6 +186,13 @@ add_action('rest_api_init', static function (): void {
             $detail . '/evidence/(?P<slot>[1-3])' => ['PUT' => 'evidence_put', 'GET' => 'evidence_get'],
             $detail . '/draft' => ['POST' => 'draft_create', 'GET' => 'draft_get'],
             $detail . '/draft/approve' => ['POST' => 'draft_approve'],
+        ];
+    }
+    if (sharity_ngo_report_w2_enabled()) {
+        $reportRoutes += [
+            $detail . '/publication' => ['GET' => 'publication_read'],
+            $detail . '/publication/approve' => ['POST' => 'publication_approve'],
+            $detail . '/publication/withdraw' => ['POST' => 'publication_withdraw'],
         ];
     }
     foreach ($reportRoutes as $route => $methods) {
