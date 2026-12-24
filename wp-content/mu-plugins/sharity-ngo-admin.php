@@ -235,13 +235,23 @@ function sharity_ngo_admin_positive_id($value): ?int
 
 function sharity_ngo_admin_representation_route(WP_REST_Request $request): WP_REST_Response
 {
-    $subject = sharity_ngo_admin_subject($request);
-    if ($subject instanceof WP_REST_Response) {
-        return $subject;
+    $mode = get_option('sharity_ngo_admin_representation_enabled');
+    $pilot = is_array($mode) && array_is_list($mode) && count($mode) === 2
+        && is_int($mode[0]) && is_int($mode[1]) && min($mode) > 0 && $mode[0] !== $mode[1];
+    if ($mode !== '1' && !$pilot) {
+        return sharity_ngo_admin_error('representation_disabled', 503);
     }
+    $session = sharity_ngo_admin_owner_session($request);
+    if ($session instanceof WP_REST_Response) {
+        return $session;
+    }
+    $subject = $session['subject_ref'];
     $ngoId = sharity_ngo_admin_positive_id($request->get_url_params()['ngo_id'] ?? null);
     if ($ngoId === null) {
         return sharity_ngo_admin_error('invalid_ngo', 400);
+    }
+    if ($pilot && !in_array($ngoId, $mode, true)) {
+        return sharity_ngo_admin_error('ngo_unavailable', 404);
     }
 
     // URL scope and the session are authoritative. Body and query parameters never select the subject.

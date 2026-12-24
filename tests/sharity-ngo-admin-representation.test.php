@@ -71,7 +71,7 @@ function sharity_ngo_admin_store_open(int $ngoId, string $subject): ?array
 function sharity_ngo_admin_store_request(int $ngoId, string $subject): ?array
 {
     $GLOBALS['writes'][] = [$ngoId, $subject];
-    if ($ngoId !== 42) {
+    if (!in_array($ngoId, [42, 43], true)) {
         return null;
     }
     return $GLOBALS['store'][$ngoId][$subject] ??= ['request_id' => 7, 'ngo_id' => $ngoId, 'state' => 'pending'];
@@ -139,6 +139,34 @@ $post = new WP_REST_Request('POST', ['ngo_id' => '42'], ['ngo_id' => 99, 'subjec
 $get = new WP_REST_Request('GET', ['ngo_id' => '42']);
 expect_response($handler($post), 503, 'representation_disabled');
 check($writes === [], 'Disabled route performed a write.');
+foreach (['pilot', [42], [42, 42], [42, '43'], [42, 0], [42, 43, 44]] as $invalidMode) {
+    $options['sharity_ngo_admin_representation_enabled'] = $invalidMode;
+    expect_response($handler($post), 503, 'representation_disabled');
+}
+$options['sharity_ngo_admin_representation_enabled'] = [42, 43];
+ImpactShop_Sharity_Web_Session::$session = new WP_REST_Response([], 401);
+expect_response($handler($get), 401, 'unauthorized');
+ImpactShop_Sharity_Web_Session::$session = ['subject_ref' => $subject, 'owner_grant_hash' => null];
+expect_response($handler($post), 403, 'owner_proof_required');
+ImpactShop_Sharity_Web_Session::$session = $verified;
+foreach (['GET', 'POST'] as $method) {
+    expect_response($handler(new WP_REST_Request($method, ['ngo_id' => '99'])), 404, 'ngo_unavailable');
+}
+expect_response(sharity_ngo_admin_require_representation($get, 42), 503, 'representation_disabled');
+check($reads === [] && $writes === [], 'Denied pilot request accessed the store.');
+foreach ([42, 43] as $pilotNgo) {
+    $request = new WP_REST_Request('POST', ['ngo_id' => (string) $pilotNgo]);
+    $receipt = $handler($request);
+    expect_response($receipt, 200);
+    check($receipt->body['state'] === 'pending' && $receipt->body['ngo_id'] === $pilotNgo, 'Pilot did not create a pending request.');
+    check($handler($request)->body === $receipt->body, 'Pilot replay changed the receipt.');
+    $read = new WP_REST_Request('GET', ['ngo_id' => (string) $pilotNgo]);
+    check($handler($read)->body === $receipt->body, 'Pilot request was not readable by its owner.');
+    ImpactShop_Sharity_Web_Session::$session = ['subject_ref' => $otherSubject] + $verified;
+    check($handler($read)->body['state'] === 'none', 'Pilot disclosed a different owner’s request.');
+    ImpactShop_Sharity_Web_Session::$session = $verified;
+}
+$store = $reads = $writes = [];
 $options['sharity_ngo_admin_representation_enabled'] = '1';
 ImpactShop_Sharity_Web_Session::$session = new WP_REST_Response(['private' => 'not forwarded'], 401);
 expect_response($handler($post), 401, 'unauthorized');

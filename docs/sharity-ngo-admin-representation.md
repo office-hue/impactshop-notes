@@ -15,6 +15,12 @@ A modul alaphelyzetben OFF. A láthatóságot a `sharity_ngo_admin_representatio
 
 Az operátor az ellenőrzött szervezeti csatornán kapott kérelemazonosítót és a kanonikus NGO-t egyezteti a képviselővel. A `representation-approve <request-id> --ngo=<ngo-id> --apply` és `representation-revoke <request-id> --ngo=<ngo-id> --apply` a `wp --user=<operator> sharity ngo-admin` alatt fut. Jogosult WordPress-operátor és az adott site szükséges. A visszavonás kikapcsolt webes elérés mellett is működik.
 
+### Két szervezetes kérelmezés
+
+A `sharity_ngo_admin_representation_enabled` opció két különböző pozitív egész NGO-azonosítóból álló listája csak a képviseleti GET és POST útvonalat engedélyezi a két szervezet számára. Az igazolt tulajdonosi munkamenetből származó személy csak a saját kérelmét olvashatja. A POST függő kérelmet nyit vagy a meglévőt adja vissza. A listán kívüli szervezetre 404, hibás listára 503 érkezik az adattár elérése előtt. A `pilot` sztring az ügytár korábbi üzemmódja, az általános `1` kapcsoló minden aktív szervezetre vonatkozik.
+
+Az éles nyitás előtt a gazda ellenőrzi a két aktív katalógussort, az egyedi nyitott kérelem indexét és az opció hiányát. A meglévő Web-kiadással egyeztetett ablakban az opciót JSON-listaként kell felvenni, majd a pontos két egész értéket visszaolvasni. Visszazáráskor az operátor csak az egyező saját listát távolítja el. Az esetleg már beérkezett kérelmek megmaradnak. A saját ügyet és a másik képviselő kizárását külön munkamenetekkel kell ellenőrizni.
+
 A WP-CLI 2.12 az `[--apply]` szintaxist kapcsolóként ismeri fel. Mindhárom parancs a futtatáskor is ellenőrzi a kapcsoló meglétét, ezért az elhagyása esetén adatbázismódosítás előtt leáll.
 
 ## Staging Preview belépés
