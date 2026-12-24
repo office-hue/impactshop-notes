@@ -1,3 +1,7 @@
+## 2026-12-24 — Civil Admin képviseleti kérelmezés
+
+A két szervezetre korlátozott GET és POST a meglévő egyfájlos Civil Admin kiadási útját használja. A [védett változási rekord](protected-change-records/2026-12-24-civil-admin-representation-pilot.md) tartalmazza a célpróbát és a visszaállítást.
+
 ## 2026-12-23 — #2524 zárt vállalati W3 előkép
 
 A három szintetikus vállalati modul a meglévő egyfájlos Civil Admin Bástya-úton épül be. Az exact #374 előd, a célzott W3 wire és a visszaállítás a [védett változási rekordban](protected-change-records/2026-12-23-civil-admin-w3-company-closed.md) szerepel.
