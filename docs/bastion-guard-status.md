@@ -1,6 +1,6 @@
-## 2026-12-24 — Civil Admin képviseleti kérelmezés
+## 2026-12-26 — Civil Admin kétfiókos kérelmezés
 
-A két szervezetre korlátozott GET és POST a meglévő egyfájlos Civil Admin kiadási útját használja. A [védett változási rekord](protected-change-records/2026-12-24-civil-admin-representation-pilot.md) tartalmazza a célpróbát és a visszaállítást.
+A két fiókhoz kötött GET és POST a meglévő egyfájlos kiadási útját használja. A [védett változási rekord](protected-change-records/2026-12-24-civil-admin-representation-pilot.md) tartalmazza a célpróbát és a visszaállítást.
 
 ## 2026-12-23 — #2524 zárt vállalati W3 előkép
 
