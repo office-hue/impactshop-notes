@@ -68,21 +68,56 @@ function sharity_ngo_admin_positive_id($value): ?int
     return $id === false ? null : $id;
 }
 
+function sharity_ngo_admin_pilot_mode(mixed $mode): ?array
+{
+    if (!is_array($mode) || count($mode) !== 2
+        || !in_array($mode['phase'] ?? null, ['read', 'request'], true)
+        || !is_array($mode['pairs'] ?? null) || count($mode['pairs']) !== 2) {
+        return null;
+    }
+    foreach ([102, 28] as $id) {
+        $subject = $mode['pairs'][$id] ?? null;
+        if (!is_string($subject) || preg_match('/^hmac-sha256:[a-f0-9]{64}$/D', $subject) !== 1) {
+            return null;
+        }
+    }
+    return $mode['pairs'][102] === $mode['pairs'][28] ? null : $mode;
+}
+
 function sharity_ngo_admin_representation_route(WP_REST_Request $request): WP_REST_Response
 {
-    $subject = sharity_ngo_admin_subject($request);
-    if ($subject instanceof WP_REST_Response) {
-        return $subject;
+    $mode = get_option('sharity_ngo_admin_representation_enabled');
+    $pilot = sharity_ngo_admin_pilot_mode($mode);
+    if ($mode !== '1' && $pilot === null) {
+        return sharity_ngo_admin_error('representation_disabled', 503);
     }
+    $session = sharity_ngo_admin_owner_session($request);
+    if ($session instanceof WP_REST_Response) {
+        return $session;
+    }
+    $subject = $session['subject_ref'];
     $ngoId = sharity_ngo_admin_positive_id($request->get_url_params()['ngo_id'] ?? null);
     if ($ngoId === null) {
         return sharity_ngo_admin_error('invalid_ngo', 400);
+    }
+    if ($pilot !== null) {
+        if (!isset($pilot['pairs'][$ngoId]) || !hash_equals($pilot['pairs'][$ngoId], $subject)) {
+            return sharity_ngo_admin_error('ngo_unavailable', 404);
+        }
+        if ($request->get_method() === 'POST' && $pilot['phase'] !== 'request') {
+            return sharity_ngo_admin_error('read_only', 403);
+        }
     }
 
     // URL scope and the session are authoritative. Body and query parameters never select the subject.
     try {
         if ($request->get_method() === 'POST') {
-            $record = sharity_ngo_admin_store_request($ngoId, $subject);
+            $record = sharity_ngo_admin_store_request($ngoId, $subject, $pilot !== null);
+            if ($record === null) {
+                return sharity_ngo_admin_error('ngo_unavailable', 404);
+            }
+        } elseif ($pilot !== null) {
+            $record = sharity_ngo_admin_store_pilot_read($ngoId, $subject);
             if ($record === null) {
                 return sharity_ngo_admin_error('ngo_unavailable', 404);
             }
@@ -92,12 +127,17 @@ function sharity_ngo_admin_representation_route(WP_REST_Request $request): WP_RE
     } catch (RuntimeException $error) {
         return sharity_ngo_admin_error('representation_unavailable', 503);
     }
-    return sharity_ngo_admin_response([
+    $body = [
         'ok' => true,
         'ngo_id' => $ngoId,
         'request_id' => $record['request_id'] ?? null,
         'state' => $record['state'] ?? 'none',
-    ]);
+    ];
+    if ($pilot !== null && $request->get_method() === 'GET') {
+        $body['can_request'] = $pilot['phase'] === 'request' && $body['state'] === 'none'
+            && !$record['revoked'];
+    }
+    return sharity_ngo_admin_response($body);
 }
 
 /**

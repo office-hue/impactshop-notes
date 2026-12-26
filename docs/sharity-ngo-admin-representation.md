@@ -15,6 +15,14 @@ A modul alaphelyzetben OFF. A láthatóságot a `sharity_ngo_admin_representatio
 
 Az operátor az ellenőrzött szervezeti csatornán kapott kérelemazonosítót és a kanonikus NGO-t egyezteti a képviselővel. A `representation-approve <request-id> --ngo=<ngo-id> --apply` és `representation-revoke <request-id> --ngo=<ngo-id> --apply` a `wp --user=<operator> sharity ngo-admin` alatt fut. Jogosult WordPress-operátor és az adott site szükséges. A visszavonás kikapcsolt webes elérés mellett is működik.
 
+### Két szervezetes kérelmezés
+
+A `sharity_ngo_admin_representation_enabled` opció pilotértéke két mezőt tartalmaz. A `pairs` a 102-es és 28-as szervezethez egy-egy különböző, igazolt szerveroldali fiókhivatkozást rendel. A `phase` értéke `read` vagy `request`. A korábbi számlista és a hibás párosítás 503 választ ad. Az általános `1` kapcsoló és az ügytár `pilot` módja külön szerződés.
+
+Az útvonal először a tulajdonosi munkamenetet, majd az URL és a saját fiók egyezését ellenőrzi. Az idegen pár 404 `ngo_unavailable` választ kap az adattár elérése előtt. A saját GET aktív katalógussort igényel. A `can_request` akkor igaz, ha a fázis `request`, nincs nyitott kérelem és nincs visszavont előzmény. A `read` fázisban a saját POST 403 `read_only`. A kérelmezés aktív szervezetnél egyszer nyit függő sort, ismétléskor ugyanazt adja vissza. Visszavont előzménynél a pilotban az új POST 404. A Web az azonos eredetű kérést és a CSRF-egyezést ellenőrzi, a WordPress a hitelesített munkamenetet fogadja.
+
+Az operátor az aktív katalógust, a nyitott kérelem egyedi indexét, a korábbi ügyeket és az opció hiányát ellenőrzi. Az igazolt párokat kizárólag helyben, felülírás nélkül állítja be `read` fázisban. Mindkét saját GET és mindkét fordított tiltás után csak az egyező előképből vált `request` fázisra. Visszazáráskor kizárólag az egyező saját értéket távolítja el. A kérelmek megmaradnak.
+
 A WP-CLI 2.12 az `[--apply]` szintaxist kapcsolóként ismeri fel. Mindhárom parancs a futtatáskor is ellenőrzi a kapcsoló meglétét, ezért az elhagyása esetén adatbázismódosítás előtt leáll.
 
 ## Staging Preview belépés
