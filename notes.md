@@ -1,3 +1,7 @@
+## 2026-12-26 — Civil Admin kétfiókos kérelmezés
+
+A két szervezethez külön igazolt Sharity-fiók tartozik. A saját olvasás előzi meg a kérelmezést. A korábbi számlista zárva marad. A változás a képviseleti útvonalra és az összeállított MU-csomagra korlátozódik.
+
 ## 2026-12-23 — #2524 zárt vállalati W3 előkép
 
 A zárt W3 `scope` és `annual` olvasó, valamint a próbára szánt verziózott kijelölésíró a #374 alapra került. A postaláda és a worker nem része a MU-szeletnek. [Védett változási rekord](docs/protected-change-records/2026-12-23-civil-admin-w3-company-closed.md).

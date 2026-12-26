@@ -109,6 +109,26 @@ try {
     $audit = $db->query("SELECT approved_by, revoked_by, open_slot FROM fixture_wp_sharity_ngo_representation WHERE id={$id}")->fetch_assoc();
     check((int) $audit['approved_by'] === 30 && (int) $audit['revoked_by'] === 31 && $audit['open_slot'] === null, 'Audit decision changed.');
 
+    $db->query('INSERT INTO fixture_wp_sharity_ngo_catalog (sharity_ngo_id, is_active) VALUES (102,1),(28,1)');
+    foreach ([102 => $a, 28 => $b] as $ngo => $subject) {
+        $empty = ['request_id' => null, 'state' => 'none', 'revoked' => false];
+        check(sharity_ngo_admin_store_pilot_read($ngo, $subject) === $empty, 'Missing initial pilot state.');
+        $request = sharity_ngo_admin_store_request($ngo, $subject, true);
+        check($request !== null && $request['state'] === 'pending', 'Pilot insert failed.');
+        check(sharity_ngo_admin_store_request($ngo, $subject, true) === $request, 'Pilot replay changed receipt.');
+        $expected = ['request_id' => $request['request_id'], 'state' => 'pending', 'revoked' => false];
+        check(sharity_ngo_admin_store_pilot_read($ngo, $subject) === $expected, 'Wrong pilot receipt.');
+        $other = $subject === $a ? $b : $a;
+        check(sharity_ngo_admin_store_pilot_read($ngo, $other) === $empty, 'Pilot state leaked to another subject.');
+        check(sharity_ngo_admin_store_decide($request['request_id'], $ngo, 30, 'revoke'), 'Pilot revoke failed.');
+        $empty['revoked'] = true;
+        check(sharity_ngo_admin_store_pilot_read($ngo, $subject) === $empty, 'Revocation disappeared.');
+        check(sharity_ngo_admin_store_request($ngo, $subject, true) === null, 'Revoked pilot reopened.');
+    }
+    check(sharity_ngo_admin_store_pilot_read(111, $a) === null, 'Inactive pilot visible.');
+    check(sharity_ngo_admin_store_request(111, $a, true) === null, 'Inactive pilot accepted.');
+    check(sharity_ngo_admin_store_pilot_read(999, $a) === null, 'Unknown pilot visible.');
+
     $db->query('ALTER TABLE fixture_wp_sharity_ngo_representation DROP INDEX open_pair');
     check(!sharity_ngo_admin_store_schema_apply(), 'Schema accepted without the unique open slot.');
     echo "NGO representation MySQL state lifecycle OK\n";

@@ -1,3 +1,7 @@
+## 2026-12-26 — Civil Admin kétfiókos kérelmezés
+
+A helyi képviseleti és csomagpróba sikeres. A kétfiókos adatbázispróba, a közös Web-ellenőrzés és a tényleges tulajdonosi igazolás függő. A képviseleti kapcsoló az éles előképben zárt.
+
 ## 2026-12-23 — #2524 zárt vállalati W3 előkép
 
 A 135 csomagolt és 34 elkülönített írópróba sikeres. A #374 előd és a pontos W3 Web fogyasztó mellett az új páros WordPress/MySQL nyugta függő. [Védett változási rekord](docs/protected-change-records/2026-12-23-civil-admin-w3-company-closed.md).

@@ -17,9 +17,11 @@ Az operátor az ellenőrzött szervezeti csatornán kapott kérelemazonosítót 
 
 ### Két szervezetes kérelmezés
 
-A `sharity_ngo_admin_representation_enabled` opció két különböző pozitív egész NGO-azonosítóból álló listája csak a képviseleti GET és POST útvonalat engedélyezi a két szervezet számára. Az igazolt tulajdonosi munkamenetből származó személy csak a saját kérelmét olvashatja. A POST függő kérelmet nyit vagy a meglévőt adja vissza. A listán kívüli szervezetre 404, hibás listára 503 érkezik az adattár elérése előtt. A `pilot` sztring az ügytár korábbi üzemmódja, az általános `1` kapcsoló minden aktív szervezetre vonatkozik.
+A `sharity_ngo_admin_representation_enabled` opció pilotértéke két mezőt tartalmaz. A `pairs` a 102-es és 28-as szervezethez egy-egy különböző, igazolt szerveroldali fiókhivatkozást rendel. A `phase` értéke `read` vagy `request`. A korábbi számlista és a hibás párosítás 503 választ ad. Az általános `1` kapcsoló és az ügytár `pilot` módja külön szerződés.
 
-Az éles nyitás előtt a gazda ellenőrzi a két aktív katalógussort, az egyedi nyitott kérelem indexét és az opció hiányát. A meglévő Web-kiadással egyeztetett ablakban az opciót JSON-listaként kell felvenni, majd a pontos két egész értéket visszaolvasni. Visszazáráskor az operátor csak az egyező saját listát távolítja el. Az esetleg már beérkezett kérelmek megmaradnak. A saját ügyet és a másik képviselő kizárását külön munkamenetekkel kell ellenőrizni.
+Az útvonal először a tulajdonosi munkamenetet, majd az URL és a saját fiók egyezését ellenőrzi. Az idegen pár 404 `ngo_unavailable` választ kap az adattár elérése előtt. A saját GET aktív katalógussort igényel. A `can_request` akkor igaz, ha a fázis `request`, nincs nyitott kérelem és nincs visszavont előzmény. A `read` fázisban a saját POST 403 `read_only`. A kérelmezés aktív szervezetnél egyszer nyit függő sort, ismétléskor ugyanazt adja vissza. Visszavont előzménynél a pilotban az új POST 404. A Web az azonos eredetű kérést és a CSRF-egyezést ellenőrzi, a WordPress a hitelesített munkamenetet fogadja.
+
+Az operátor az aktív katalógust, a nyitott kérelem egyedi indexét, a korábbi ügyeket és az opció hiányát ellenőrzi. Az igazolt párokat kizárólag helyben, felülírás nélkül állítja be `read` fázisban. Mindkét saját GET és mindkét fordított tiltás után csak az egyező előképből vált `request` fázisra. Visszazáráskor kizárólag az egyező saját értéket távolítja el. A kérelmek megmaradnak.
 
 A WP-CLI 2.12 az `[--apply]` szintaxist kapcsolóként ismeri fel. Mindhárom parancs a futtatáskor is ellenőrzi a kapcsoló meglétét, ezért az elhagyása esetén adatbázismódosítás előtt leáll.
 

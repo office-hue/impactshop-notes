@@ -104,20 +104,53 @@ function sharity_ngo_admin_store_open(int $ngoId, string $subject): ?array
     ];
 }
 
-function sharity_ngo_admin_store_request(int $ngoId, string $subject): ?array
+/** A missing active catalogue row is distinct from an active NGO with no request. */
+function sharity_ngo_admin_store_pilot_read(int $ngoId, string $subject): ?array
+{
+    global $wpdb;
+    $table = $wpdb->prefix . SHARITY_NGO_ADMIN_REPRESENTATION_TABLE;
+    $catalog = $wpdb->prefix . 'sharity_ngo_catalog';
+    $row = $wpdb->get_row($wpdb->prepare(
+        "SELECT r.id AS request_id, r.state, EXISTS (
+            SELECT 1 FROM {$table} h WHERE h.ngo_id = c.sharity_ngo_id
+              AND h.subject_ref = %s AND h.state = 'revoked'
+         ) AS revoked
+         FROM {$catalog} c LEFT JOIN {$table} r ON r.ngo_id = c.sharity_ngo_id
+           AND r.subject_ref = %s AND r.open_slot = 1 AND r.state IN ('pending', 'active')
+         WHERE c.sharity_ngo_id = %d AND c.is_active = 1",
+        $subject,
+        $subject,
+        $ngoId
+    ), ARRAY_A);
+    if ($wpdb->last_error !== '') {
+        throw new RuntimeException('Unable to read pilot representation.');
+    }
+    return $row === null ? null : [
+        'request_id' => $row['request_id'] === null ? null : (int) $row['request_id'],
+        'state' => $row['state'] ?? 'none',
+        'revoked' => (bool) $row['revoked'],
+    ];
+}
+
+function sharity_ngo_admin_store_request(int $ngoId, string $subject, bool $pilot = false): ?array
 {
     global $wpdb;
     $table = $wpdb->prefix . SHARITY_NGO_ADMIN_REPRESENTATION_TABLE;
     $catalog = $wpdb->prefix . 'sharity_ngo_catalog';
 
-    // Both open states share slot 1. Revoked requests have a NULL slot and remain as audit history.
+    // Check revocation in the same statement as the insert. The legacy path permits reapplication.
+    $history = $pilot
+        ? "LEFT JOIN {$table} h ON h.ngo_id = c.sharity_ngo_id AND h.subject_ref = %s AND h.state = 'revoked'"
+        : '';
+    $condition = $pilot ? 'AND h.id IS NULL' : '';
+    $parameters = $pilot ? [$subject, $subject, $ngoId] : [$subject, $ngoId];
     $written = $wpdb->query($wpdb->prepare(
         "INSERT INTO {$table} (ngo_id, subject_ref, state, open_slot, requested_at)
          SELECT c.sharity_ngo_id, %s, 'pending', 1, UTC_TIMESTAMP()
-         FROM {$catalog} c WHERE c.sharity_ngo_id = %d AND c.is_active = 1
+         FROM {$catalog} c {$history}
+         WHERE c.sharity_ngo_id = %d AND c.is_active = 1 {$condition}
          ON DUPLICATE KEY UPDATE id = {$table}.id",
-        $subject,
-        $ngoId
+        ...$parameters
     ));
     if ($written === false || $wpdb->last_error !== '') {
         throw new RuntimeException('Unable to record representation request.');
