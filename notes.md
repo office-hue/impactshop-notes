@@ -1,3 +1,7 @@
+## 2026-12-27 — A Vision Express kupon folytonossága
+
+A v2 partnerjegyzék önálló módosítása mellett a v1 hálózati gyorsítótár eredeti ellenőrzési ideje és kétórás lejárata megmarad. A teljes policy a frissítés írási védelmében továbbra is szerepel. A hálózati jog visszavonása azonnal elrejti az érintett kupont. A v2 jogosultság megszűnése lezárja az új olvasót.
+
 ## 2026-12-27 — Impact Shop, v2 kuponkatalógus
 
 A WordPress új olvasója alapállapotban zárt. A v1 GET továbbra is az eddigi hármas kiemelést adja. Az új szerveroldali POST csak hitelesített kérésre, az engedett partnerlista és a WP saját szabályai szerint olvas gyorsítótárból. A hálózati átmeneti hiba után csak az ellenőrzött, azonos szabályú előd használható az eredeti határig. A lejárt, visszavont vagy bizonytalan tétel kiesik. Hiányos körben nincs pontos összesítés.

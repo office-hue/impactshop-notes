@@ -1,3 +1,7 @@
+## 2026-12-27 — A Vision Express kupon folytonossága
+
+A v2 partnerjegyzék önálló módosítása mellett a v1 hálózati gyorsítótár eredeti ellenőrzési ideje és kétórás lejárata megmarad. A teljes policy a frissítés írási védelmében továbbra is szerepel. A hálózati jog visszavonása azonnal elrejti az érintett kupont. A v2 jogosultság megszűnése lezárja az új olvasót.
+
 ## 2026-12-27 — Impact Shop, v2 kuponkatalógus
 
 A három védett kuponolvasó lenyomata a helyi jelöltet követi. A v2 olvasás zárt. [Kiadási és visszaállítási feltételek](protected-change-records/2026-11-17-shopping-coupons.md).

@@ -1,3 +1,11 @@
+## 2026-12-27 — A Vision Express kupon folytonossága
+
+A v2 partnerjegyzék önálló módosítása mellett a v1 hálózati gyorsítótár eredeti ellenőrzési ideje és kétórás lejárata megmarad. A teljes policy a frissítés írási védelmében továbbra is szerepel. A hálózati jog visszavonása azonnal elrejti az érintett kupont. A v2 jogosultság megszűnése lezárja az új olvasót.
+
+### Érintett fájlok, rollback, smoke
+
+Az impactshop-coupon-feed.php és a védett hash-nyilvántartás változik. A 302 ellenőrzésben a régi lekérdezés, a jegyzékcsere, a következő órás frissítés, a teljes policyhez kötött írási védelem, a lejárat és a két különféle jogvesztés igazolt. Az új olvasó zárt marad. Élesben a régi Vision ajánlat láthatósága és eredeti feltételei ellenőrzendők. Visszaállításkor először a v2 lezárása és a jogosultsági előkép egyeztetése szükséges, majd a saját változatlan utóképről a korábbi fájl visszaállítása.
+
 # Shopping kuponfeed – additív C1
 
 Scope: új `impactshop-coupon-feed.php`, offline fixture-teszt és a meglévő inventory/hash nyilvántartás kiegészítése. A meglévő affiliate, reward, pont, JYSK, guide, autobanner, tulajdonosi és pénzügyi runtime kódja nem változik.
