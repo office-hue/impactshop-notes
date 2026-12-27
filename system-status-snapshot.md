@@ -1,3 +1,7 @@
+## 2026-12-27 — Civil Admin #2524 zárt beszámolócsomag
+
+A #2524 önálló MU-csomag és a célpróba ellenőrzött. A zárt telepítés függő. A két tétellánc éles átvétele 0/2.
+
 ## 2026-12-27 — A korábbi ÁSZF archív jelölése
 
 A magyar és angol jogi dokumentumjegyzék az aktuális magyar ÁSZF mellé sorolja a 2026. február 25-i v2.0 eredeti magyar és angol HTML- és PDF-változatát. Az archív jelzés a jegyzékben jelenik meg. A négy eredeti fájl változatlan. A kiadás és az élő ellenőrzés függőben van.

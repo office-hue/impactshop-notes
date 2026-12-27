@@ -2,6 +2,9 @@
 
 function sharity_ngo_report_stage_config(): ?array
 {
+    if (get_option('sharity_ngo_report_product', false) !== false) {
+        return null;
+    }
     $raw = get_option('sharity_ngo_report_stage', []);
     if (!is_array($raw) || !sharity_ngo_report_stage_database($raw['database'] ?? null)
         || !defined('DB_NAME') || DB_NAME !== $raw['database']
@@ -10,6 +13,67 @@ function sharity_ngo_report_stage_config(): ?array
     }
     $config = sharity_ngo_admin_advice_normalize_config($raw, 'pilot', 'report_stage');
     return $config === null ? null : $config + ['database' => $raw['database']];
+}
+
+/** Product access is independent of stage and requires two explicit NGO/representation pairs. */
+function sharity_ngo_report_product_target(): bool
+{
+    return sharity_ngo_admin_profile_production_target()
+        && get_option('sharity_ngo_report_stage', false) === false
+        && get_option('sharity_ngo_admin_preview_auth', false) === false;
+}
+
+function sharity_ngo_report_config(): ?array
+{
+    $raw = get_option('sharity_ngo_report_product', false);
+    if ($raw === false) {
+        return sharity_ngo_report_stage_config();
+    }
+    $pairs = sharity_ngo_admin_profile_pilot();
+    if ($pairs === null || !sharity_ngo_report_product_target() || !is_array($raw) || count($raw) !== 2
+        || ($raw['mode'] ?? null) !== 'report_product') {
+        return null;
+    }
+    $participants = $raw['participants'] ?? null;
+    if (!is_array($participants) || !array_is_list($participants) || count($participants) !== 2) {
+        return null;
+    }
+    $ids = [];
+    foreach ($participants as $pair) {
+        if (!is_array($pair) || !array_is_list($pair) || count($pair) !== 2
+            || !is_int($pair[0]) || !isset($pairs[$pair[0]]) || isset($ids[$pair[0]])
+            || !is_int($pair[1]) || $pair[1] < 1 || in_array($pair[1], $ids, true)) {
+            return null;
+        }
+        $ids[$pair[0]] = $pair[1];
+    }
+    return $raw + ['pairs' => $pairs];
+}
+
+/** Recheck the actual opt-in rows on the session transaction, even if the option cache is stale. */
+function sharity_ngo_report_lock_product(mysqli $db, array $config): bool
+{
+    global $wpdb;
+    $expected = [
+        'sharity_ngo_report_product' => get_option('sharity_ngo_report_product'),
+        'sharity_ngo_admin_profile_pilot' => '1',
+        'sharity_ngo_admin_representation_enabled' => get_option('sharity_ngo_admin_representation_enabled'),
+    ];
+    $rows = sharity_ngo_admin_advice_rows($db,
+        "SELECT option_name, option_value FROM {$wpdb->prefix}options
+         WHERE option_name IN (?, ?, ?, 'sharity_ngo_report_stage', 'sharity_ngo_admin_preview_auth') FOR UPDATE",
+        array_keys($expected));
+    if (count($rows) !== count($expected) || sharity_ngo_report_config() !== $config) {
+        return false;
+    }
+    foreach ($rows as $row) {
+        $key = $row['option_name'];
+        if (!isset($expected[$key]) || $row['option_value'] !== maybe_serialize($expected[$key])) {
+            return false;
+        }
+        unset($expected[$key]);
+    }
+    return !$expected;
 }
 
 function sharity_ngo_report_payload(WP_REST_Request $request, string $operation): ?array
@@ -73,17 +137,28 @@ function sharity_ngo_report_lock_session(mysqli $db, array $session): bool
 
 function sharity_ngo_report_route(WP_REST_Request $request, string $operation): WP_REST_Response
 {
-    $config = sharity_ngo_report_stage_config();
+    $config = sharity_ngo_report_config();
+    $product = ($config['mode'] ?? null) === 'report_product';
+    if ($product && !in_array($operation, ['scope', 'list', 'read', 'create', 'edit'], true)) {
+        return sharity_ngo_admin_error('report_not_found', 404);
+    }
     $privateOperation = str_starts_with($operation, 'evidence_') || str_starts_with($operation, 'draft_');
     $publicationOperation = str_starts_with($operation, 'publication_');
-    $privateEnabled = $config !== null && sharity_ngo_report_w1_enabled();
+    $privateEnabled = !$product && $config !== null && sharity_ngo_report_w1_enabled();
     if ($config === null || ($privateOperation && !$privateEnabled)
         || ($publicationOperation && !sharity_ngo_report_w2_enabled())) {
         return sharity_ngo_admin_error('report_not_found', 404);
     }
     try {
         $db = sharity_ngo_admin_advice_db();
-        sharity_ngo_report_require_stage_database($db, $config['database']);
+        if ($product) {
+            if (($db->query('SELECT DATABASE()')->fetch_row()[0] ?? null) !== DB_NAME
+                || !sharity_ngo_report_check_table($db, false)) {
+                return sharity_ngo_admin_error('report_unavailable', 503);
+            }
+        } else {
+            sharity_ngo_report_require_stage_database($db, $config['database']);
+        }
     } catch (Throwable $failure) {
         return sharity_ngo_admin_error('report_unavailable', 503);
     }
@@ -106,19 +181,24 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
         $authTable = $wpdb->prefix . 'impact_sharity_web_sessions';
         $tables = sharity_ngo_admin_advice_tables();
         sharity_ngo_admin_advice_check_engines($db, [
+            ...($product ? [$wpdb->prefix . 'options'] : []),
             sharity_ngo_report_table(), $tables['representation'], $tables['catalog'],
             impactshop_identity_owner_grant_table(), $authTable,
             ...($privateEnabled && ($privateOperation || $operation === 'read')
                 ? array_values(sharity_ngo_report_w1_tables()) : []),
             ...($publicationOperation ? [sharity_ngo_report_w2_table()] : []),
         ]);
-        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $privateOperation, $privateEnabled, $publicationOperation): WP_REST_Response {
+        return sharity_ngo_admin_advice_transaction($db, static function (mysqli $db) use ($request, $operation, $config, $session, $product, $privateOperation, $privateEnabled, $publicationOperation): WP_REST_Response {
             if (!sharity_ngo_report_lock_session($db, $session)) {
                 return sharity_ngo_admin_error('unauthorized', 401);
             }
+            if ($product && !sharity_ngo_report_lock_product($db, $config)) {
+                return sharity_ngo_admin_error('report_not_found', 404);
+            }
             $params = $request->get_url_params();
             $scope = sharity_ngo_admin_advice_scope($db, $config['participants'], $session);
-            if ($scope === null || ($operation !== 'scope' && (string) $scope['ngo_id'] !== ($params['ngo_id'] ?? null))) {
+            if ($scope === null || ($product && !hash_equals($config['pairs'][$scope['ngo_id']], $session['subject_ref']))
+                || ($operation !== 'scope' && (string) $scope['ngo_id'] !== ($params['ngo_id'] ?? null))) {
                 return sharity_ngo_admin_error('report_not_found', 404);
             }
             $expires = strtotime($session['expires_at_utc'] . ' UTC');
@@ -126,7 +206,7 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
                 return sharity_ngo_admin_error('unauthorized', 401);
             }
             if ($operation === 'scope') {
-                return sharity_ngo_admin_response(['ok' => true, 'ngo_id' => $scope['ngo_id'], 'mode' => 'report_stage']);
+                return sharity_ngo_admin_response(['ok' => true, 'ngo_id' => $scope['ngo_id'], 'mode' => $config['mode']]);
             }
             $keys = [$scope['ngo_id'], $scope['representation_id'], $scope['grant_hash']];
             if ($operation === 'list') {
@@ -158,6 +238,15 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
             if ($operation === 'read') {
                 $detail = $privateEnabled ? sharity_ngo_report_w1_detail($db, $caseKeys, $row)
                     : sharity_ngo_report_project($row, true);
+                if ($product) {
+                    $support = sharity_ngo_report_support_read($db, $scope, $detail);
+                    if ($expires <= time()) {
+                        return sharity_ngo_admin_error('unauthorized', 401);
+                    }
+                    if ($support !== null) {
+                        $detail['support'] = $support;
+                    }
+                }
                 return sharity_ngo_admin_response(['ok' => true, 'report' => $detail]);
             }
             return sharity_ngo_report_change($db, $keys, $row, $operation, $input);
@@ -168,7 +257,8 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
 }
 
 add_action('rest_api_init', static function (): void {
-    if (sharity_ngo_report_stage_config() === null) {
+    $config = sharity_ngo_report_config();
+    if ($config === null) {
         return;
     }
     $base = '/ngo-admin/reports';
@@ -178,9 +268,11 @@ add_action('rest_api_init', static function (): void {
         $base => ['GET' => 'scope'],
         $collection => ['GET' => 'list', 'POST' => 'create'],
         $detail => ['GET' => 'read', 'PATCH' => 'edit'],
-        $detail . '/submit' => ['POST' => 'submit'],
     ];
-    if (sharity_ngo_report_w1_enabled()) {
+    if ($config['mode'] === 'report_stage') {
+        $reportRoutes[$detail . '/submit'] = ['POST' => 'submit'];
+    }
+    if ($config['mode'] === 'report_stage' && sharity_ngo_report_w1_enabled()) {
         $reportRoutes += [
             $detail . '/evidence' => ['GET' => 'evidence_list'],
             $detail . '/evidence/(?P<slot>[1-3])' => ['PUT' => 'evidence_put', 'GET' => 'evidence_get'],
@@ -188,7 +280,7 @@ add_action('rest_api_init', static function (): void {
             $detail . '/draft/approve' => ['POST' => 'draft_approve'],
         ];
     }
-    if (sharity_ngo_report_w2_enabled()) {
+    if ($config['mode'] === 'report_stage' && sharity_ngo_report_w2_enabled()) {
         $reportRoutes += [
             $detail . '/publication' => ['GET' => 'publication_read'],
             $detail . '/publication/approve' => ['POST' => 'publication_approve'],
@@ -206,6 +298,18 @@ add_action('rest_api_init', static function (): void {
 });
 
 if (defined('WP_CLI') && WP_CLI) {
+    WP_CLI::add_command('sharity ngo-admin report-product-schema', static function (array $args, array $options): void {
+        if ($args || array_diff(array_keys($options), ['apply']) || !current_user_can('manage_options')
+            || !sharity_ngo_report_product_target() || get_option('sharity_ngo_report_product', false) !== false) {
+            WP_CLI::error('Csak jogosult kezelő és zárt beszámoló mellett ellenőrizhető a termékséma.');
+        }
+        $db = sharity_ngo_admin_advice_db();
+        if (($db->query('SELECT DATABASE()')->fetch_row()[0] ?? null) !== DB_NAME) {
+            WP_CLI::error('Eltérő céladatbázis.');
+        }
+        $ready = sharity_ngo_report_check_table($db, ($options['apply'] ?? false) === true);
+        WP_CLI::success($ready ? 'A beszámolótábla egyezik. A beszámoló zárva maradt.' : 'A beszámolótábla hiányzik.');
+    }, ['synopsis' => '[--apply]']);
     WP_CLI::add_command('sharity ngo-admin report-stage-schema', static function (array $args, array $options): void {
         if (count($args) !== 1 || !isset($options['apply']) || !sharity_ngo_report_stage_database($args[0])) {
             WP_CLI::error('Add meg az elkülönített riport tesztadatbázis nevét és a --apply kapcsolót.');

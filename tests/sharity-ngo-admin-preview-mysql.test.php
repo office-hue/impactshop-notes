@@ -10,19 +10,21 @@ if ($port === false || $port === 3306) {
 
 define('ABSPATH', __DIR__ . '/');
 define('ARRAY_A', 'ARRAY_A');
-$profilePilot = ($argv[1] ?? '') === '--profile-pilot';
-define('DB_NAME', $profilePilot ? 'sharityh_wp1' : 'sharityh_ngo_stage');
+$reportProduct = ($argv[1] ?? '') === '--report-product';
+$profilePilot = $reportProduct || ($argv[1] ?? '') === '--profile-pilot';
+$profileDb = $profilePilot ? 'ngo_profile_test_' . bin2hex(random_bytes(6)) : null;
+define('DB_NAME', $reportProduct ? $profileDb : ($profilePilot ? 'sharityh_wp1' : 'sharityh_ngo_stage'));
 function wp_get_environment_type(): string { return 'production'; }
 define('WP_CLI', PHP_SAPI === 'cli');
 
 class WP_REST_Request
 {
-    public function __construct(private array $data = [], private array $headers = [], private int|string $ngo = 0, private string $method = 'GET') {}
+    public function __construct(private array $data = [], private array $headers = [], private int|string $ngo = 0, private string $method = 'GET', private string $report = '') {}
     public function get_query_params(): array { return $this->data; }
     public function get_body_params(): array { return $this->data; }
     public function get_json_params(): array { return $this->data; }
     public function get_header(string $name): string { return $this->headers[$name] ?? ''; }
-    public function get_url_params(): array { return ['ngo_id' => $this->ngo]; }
+    public function get_url_params(): array { return ['ngo_id' => $this->ngo] + ($this->report === '' ? [] : ['report_id' => $this->report]); }
     public function get_method(): string { return $this->method; }
     public function get_body(): string { return json_encode($this->data, JSON_THROW_ON_ERROR); }
 }
@@ -66,6 +68,7 @@ class ImpactShop_Sharity_Web_Session
         $pseudo = $request->get_header('test-pseudo');
         return $pseudo === '' ? new WP_REST_Response([], 401) : [
             'pseudo_id' => $pseudo, 'subject_ref' => self::subject_ref_for_pseudo($pseudo), 'owner_grant_hash' => hash('sha256', $pseudo),
+            'session_hash' => hash('sha256', 'session-' . $pseudo), 'expires_at_utc' => gmdate('Y-m-d H:i:s', time() + 600),
         ];
     }
 
@@ -84,6 +87,7 @@ class ImpactShop_Sharity_Web_Session
     }
 }
 
+function maybe_serialize(mixed $value): mixed { return is_array($value) ? serialize($value) : $value; }
 function get_option(string $name, mixed $default = null): mixed { return $GLOBALS['options'][$name] ?? $default; }
 class WP_CLI
 {
@@ -113,7 +117,21 @@ function impactshop_identity_owner_grant_table(): string { return 'stg_grants'; 
 function impactshop_identity_owner_current_valid_grant_hash(): ?string { return $GLOBALS['fixture_grant'] ?? null; }
 
 require __DIR__ . '/../wp-content/mu-plugins/sharity-ngo-admin-preview.php';
-require __DIR__ . '/../wp-content/mu-plugins/sharity-ngo-admin.php';
+$package = __DIR__ . '/../wp-content/mu-plugins/sharity-ngo-admin.php';
+if ($reportProduct) {
+    // Replace only the target database literal in a disposable copy. The real target is never opened.
+    $source = str_replace("'sharityh_wp1'", var_export($profileDb, true), file_get_contents($package), $replacements);
+    check($replacements === 1, 'Expected exactly one production database check.');
+    $copy = tempnam(sys_get_temp_dir(), 'ngo-report-test-');
+    try {
+        check(file_put_contents($copy, $source) === strlen($source), 'Incomplete test package.');
+        require $copy;
+    } finally {
+        unlink($copy);
+    }
+} else {
+    require $package;
+}
 
 function check(bool $valid, string $label): void
 {
@@ -282,7 +300,10 @@ if (($argv[1] ?? '') === '--exchange-worker') {
 }
 
 if ($profilePilot) {
-    $schema = 'ngo_profile_test_' . bin2hex(random_bytes(6));
+    if ($reportProduct) {
+        check((int) $connection->query('SELECT @@log_bin')->fetch_row()[0] === 0, 'Isolated fixture requires binlog OFF.');
+    }
+    $schema = $profileDb;
     $connection->query("CREATE DATABASE {$schema}");
     try {
         $connection->select_db($schema);
@@ -338,6 +359,284 @@ if ($profilePilot) {
             check($saved->get_status() === 200 && $saved->get_data()['version'] === 1
                 && $profile($id, $owner)->get_data()['draft'] === $draft, 'Own save failed.');
             check($profile($id, $owner, $input)->get_status() === 409, 'Stale save accepted.');
+        }
+        if ($reportProduct) {
+            $dto = [];
+            $call = static function (string $label, string $op, int $status, string $owner, int $ngo = 0,
+                string $case = '', array $payload = []) use (&$dto): array {
+                $method = match ($op) { 'create', 'submit' => 'POST', 'edit' => 'PATCH', default => 'GET' };
+                $response = sharity_ngo_report_route(new WP_REST_Request($payload, [
+                    'test-pseudo' => $owner, 'content-type' => 'application/json',
+                ], (string) $ngo, $method, $case), $op);
+                $data = $response->get_data();
+                check($response->get_status() === $status, $label . ' returned ' . $response->get_status());
+                check(($response->headers['Cache-Control'] ?? '') === 'private, no-store', $label . ' cache');
+                check($status < 400 ? $data['ok'] === true : array_keys($data) === ['ok', 'error'] && $data['ok'] === false,
+                    $label . ' response');
+                $dto[$label] = ['status' => $status, 'cache' => $response->headers['Cache-Control'], 'body' => $data];
+                return $data;
+            };
+            $call('closed', 'scope', 404, $owners[102]);
+            $schemaCommand = WP_CLI::$commands['sharity ngo-admin report-product-schema'];
+            $fixture_manage_options = false;
+            try {
+                $schemaCommand([], ['apply' => true]);
+                throw new LogicException('Unprivileged product install.');
+            } catch (RuntimeException $error) {
+                check(str_contains($error->getMessage(), 'jogosult kezelő'), 'Unexpected schema error.');
+            }
+            $fixture_manage_options = true;
+            $schemaCommand([], []);
+            check(str_contains($fixture_cli_result, 'hiányzik') && !sharity_ngo_report_check_table($connection, false),
+                'Schema inspect performed DDL.');
+            $schemaCommand([], ['apply' => true]);
+            $schemaCommand([], ['apply' => true]);
+            check(sharity_ngo_report_check_table($connection, false), 'Schema apply failed.');
+            $connection->query('CREATE TABLE wp_options (option_name VARCHAR(191) PRIMARY KEY, option_value LONGTEXT NOT NULL) ENGINE=InnoDB');
+            $connection->query('CREATE TABLE wp_impact_sharity_web_sessions (
+                session_hash CHAR(64) PRIMARY KEY, subject_ref CHAR(76), owner_grant_hash CHAR(64),
+                status VARCHAR(16), expires_at_utc DATETIME
+            ) ENGINE=InnoDB');
+            foreach ($owners as $id => $owner) {
+                $connection->query($wpdb->prepare("INSERT INTO wp_impact_sharity_web_sessions VALUES
+                    (%s,%s,%s,'active',UTC_TIMESTAMP() + INTERVAL 10 MINUTE)",
+                    hash('sha256', 'session-' . $owner), $pairs[$id], hash('sha256', $owner)));
+            }
+            $options['sharity_ngo_report_product'] = ['mode' => 'report_product', 'participants' => [[102, 1], [28, 2]]];
+            $validReportConfig = $options['sharity_ngo_report_product'];
+            foreach ([[[102, 1], [28, 1]], [[102, 1], [102, 2]], [[102, 1], [99, 2]]] as $badPairs) {
+                $options['sharity_ngo_report_product']['participants'] = $badPairs;
+                check(sharity_ngo_report_config() === null, 'Invalid participants accepted.');
+            }
+            $options['sharity_ngo_report_product'] = $validReportConfig;
+            foreach ($options as $name => $value) {
+                $connection->query($wpdb->prepare('INSERT INTO wp_options VALUES (%s,%s)', $name, maybe_serialize($value)));
+            }
+            foreach (['sharity_ngo_report_stage', 'sharity_ngo_admin_preview_auth'] as $collision) {
+                $options[$collision] = [];
+                check(sharity_ngo_report_config() === null, 'Mixed modes accepted.');
+                unset($options[$collision]);
+            }
+            foreach ($fixture_hooks['rest_api_init'] as $register) {
+                $register();
+            }
+            $routes = array_filter($fixture_routes, static fn($route) => str_starts_with($route, 'sharity/v1/ngo-admin/reports'), ARRAY_FILTER_USE_KEY);
+            check(count($routes) === 3 && array_column(array_merge(...array_values($routes)), 'methods')
+                === ['GET', 'GET', 'POST', 'GET', 'PATCH'], 'Unexpected product routes.');
+            $call('anonymous', 'scope', 401, '');
+            $cases = [102 => str_repeat('a', 32), 28 => str_repeat('b', 32)];
+            foreach ($owners as $id => $owner) {
+                $label = $id === 102 ? 'A.' : 'B.';
+                $other = $id === 102 ? 28 : 102;
+                $before = $profile($id, $owner)->get_data();
+                $case = $cases[$id];
+                $scope = $call($label . 'scope', 'scope', 200, $owner);
+                check($scope === ['ok' => true, 'ngo_id' => $id, 'mode' => 'report_product'], 'Bad report scope.');
+                $create = ['report_id' => $case, 'period' => '2026-10', 'narrative' => 'Első változat ' . $id];
+                $edit = ['version' => 1, 'period' => '2026-10', 'narrative' => 'Javított változat ' . $id];
+                $call($label . 'foreignCreate', 'create', 404, $owners[$other], $id, '', $create);
+                $call($label . 'third', 'list', 404, $owner, 99);
+                $call($label . 'forged', 'create', 422, $owner, $id, '', $create + ['support' => []]);
+                $first = $call($label . 'create', 'create', 201, $owner, $id, '', $create);
+                check($first === $call($label . 'repeat', 'create', 200, $owner, $id, '', $create), 'Duplicate changed draft.');
+                $call($label . 'conflict', 'create', 409, $owner, $id, '', ['narrative' => 'Más'] + $create);
+                $updated = $call($label . 'edit', 'edit', 200, $owner, $id, $case, $edit);
+                $call($label . 'stale', 'edit', 409, $owner, $id, $case, ['narrative' => 'Régi'] + $edit);
+                $read = $call($label . 'read', 'read', 200, $owner, $id, $case);
+                check($read === $updated && $read['report']['version'] === 2 && $read['report']['state'] === 'draft'
+                    && $read['report']['narrative'] === $edit['narrative'], 'Stale content won.');
+                $list = $call($label . 'list', 'list', 200, $owner, $id);
+                check(count($list['reports']) === 1 && $list['reports'][0]['report_id'] === $case
+                    && !isset($list['reports'][0]['narrative']) && !$list['has_more'], 'Wrong list.');
+                $call($label . 'foreign', 'read', 404, $owners[$other], $id, $case);
+                $call($label . 'wrongCase', 'read', 404, $owners[$other], $other, $case);
+                $call($label . 'foreignEdit', 'edit', 404, $owners[$other], $id, $case, $edit);
+                foreach (['submit', 'evidence_list', 'draft_get', 'publication_read'] as $blocked) {
+                    $call($label . $blocked, $blocked, 404, $owner, $id, $case);
+                }
+                check($before === $profile($id, $owner)->get_data(), 'Profile changed with report.');
+            }
+            if (($argv[2] ?? '') === '--support') {
+                define('SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC', true);
+                $textDto = $dto;
+                $dto = array_intersect_key($textDto, array_flip(['A.foreign','A.wrongCase','B.foreign','B.wrongCase']));
+                $put = static function (string $name, string $value) use ($connection, $wpdb): void {
+                    $connection->query($wpdb->prepare('REPLACE INTO wp_options VALUES (%s,%s)', $name, $value));
+                };
+                foreach ($owners as $ngo => $who) {
+                    $tag = $ngo === 102 ? 'A.' : 'B.';
+                    $case = $cases[$ngo];
+                    $key = 'report_support_' . $ngo . '_' . $case;
+                    $own = static fn(string $label) => $call($tag . $label, 'read', 200, $who, $ngo, $case)['report'];
+                    $plain = $textDto[$tag . 'read']['body']['report'];
+                    check($own('noPermission') === $plain, 'Missing grant exposed amounts.');
+                    $binding = ['ngo_id'=>$ngo, 'report_id'=>$case, 'report_version'=>2, 'period'=>'2026-10',
+                        'campaign'=>'campaign-' . $ngo, 'program'=>'program-' . $ngo];
+                    $grant = $binding + ['right'=>'support_read', 'sources'=>['shop','ad_network'], 'active'=>true,
+                        'representation_id'=>$ngo === 102 ? 1 : 2, 'grant_hash'=>hash('sha256', $who), 'expires'=>time()+180];
+                    $common = $binding + ['currency'=>'HUF','verified'=>true,'status'=>'credited',
+                        'beneficiary_credited'=>true, 'revision'=>1];
+                    $shop = $common + ['source'=>'shop','receipt'=>'s1','donation_amount_huf'=>300000,'partner_approved'=>true];
+                    $ads = $common + ['source'=>'ad_network','receipt'=>'a1','civil_minor'=>12000000,
+                        'allocated'=>true,'gross_settled'=>true];
+                    $show = static function (string $name, int $rev, array $sales, array $network, ?string $expected,
+                        array $override=[]) use ($put,$key,$own,$binding,$grant,$plain): array {
+                        $ledger = static fn(array $items): array => ['items'=>$items,'revision'=>max([1,...array_column($items,'revision')])];
+                        $facts = $binding + ['revision'=>$rev,'shop'=>$ledger($sales),'ad_network'=>$ledger($network)];
+                        $raw = json_encode($facts, JSON_THROW_ON_ERROR);
+                        $put($key . '_facts', $raw);
+                        $put($key . '_grant', json_encode($override + $grant + [
+                            'revision'=>$rev,'snapshot_sha256'=>hash('sha256',$raw)], JSON_THROW_ON_ERROR));
+                        $view = $own($name);
+                        if ($expected === 'hidden') {
+                            check($view === $plain, $name . ' exposed support or lost own text.');
+                            return [];
+                        }
+                        $support = $view['support'] ?? [];
+                        unset($view['support']);
+                        check($view === $plain && $support['total_minor'] === $expected
+                            && $support['revision'] === $rev && $support['report_version'] === 2, $name . ' wrong detail.');
+                        return $support['rows'];
+                    };
+                    if ($ngo === 28) {
+                        $show('zero',1,[['donation_amount_huf'=>0]+$shop],[['civil_minor'=>0]+$ads],'0');
+                        $show('complete',2,[['revision'=>2,'donation_amount_huf'=>20000]+$shop],
+                            [['revision'=>2,'civil_minor'=>3000000]+$ads],'5000000');
+                        continue;
+                    }
+                    $show('complete',1,[$shop,$shop],[$ads],'42000000');
+                    $fix = ['revision'=>2,'civil_minor'=>9000000]+$ads;
+                    $show('corrected',2,[$shop],[$fix,$ads],'39000000');
+                    $show('sameAmountNewRevision',3,[$shop],[['revision'=>3]+$fix,$fix,$ads],'39000000');
+                    $missing = $show('missing',4,[$shop],[['revision'=>4,'beneficiary_credited'=>false]+$fix],null);
+                    check($missing[0]['amount_minor']==='30000000' && $missing[1]['amount_minor']===null,'Unknown turned into zero.');
+                    $later = ['revision'=>2,'status'=>'pending','receipt'=>'s2','donation_amount_huf'=>50000]+$shop;
+                    $mixed = $show('mixed',5,[$shop,$later],[['revision'=>5]+$ads],null);
+                    check($mixed[0]['amount_minor']==='30000000' && $mixed[0]['status']==='pending','Pending included.');
+                    $show('disputed',6,[$shop,['revision'=>3,'status'=>'disputed']+$later],[['revision'=>5]+$ads],null);
+                    $both = $show('overlap',7,[['revision'=>4]+$shop],[['revision'=>6,'receipt'=>'s1']+$ads],null);
+                    check(array_column($both,'amount_minor')===[null,null], 'Double claim survived.');
+                    foreach (['otherGrant'=>['grant_hash'=>hash('sha256',$owners[28])], 'wrongCampaign'=>['campaign'=>'another'],
+                        'wrongPeriod'=>['period'=>'2026-09'], 'staleCase'=>['report_version'=>1], 'expiredRevision'=>['revision'=>1],
+                        'revokedPermission'=>['active'=>false], 'expiredGrant'=>['expires'=>time()-1],
+                        'oneChannel'=>['sources'=>['shop']], 'changedFacts'=>['snapshot_sha256'=>str_repeat('0',64)]]
+                        as $label=>$override) {
+                        $show($label,8,[$shop],[$ads],'hidden',$override);
+                    }
+                    $show('foreignItem',8,[['ngo_id'=>28]+$shop],[$ads],'hidden');
+                    $show('unsettled',8,[$shop],[['gross_settled'=>false]+$ads],null);
+                    $show('unallocated',8,[$shop],[['allocated'=>false]+$ads],null);
+                    $show('unapproved',8,[['partner_approved'=>false]+$shop],[$ads],null);
+                    $show('conflict',8,[$shop],[$ads,['civil_minor'=>1]+$ads],null);
+                    $show('wrongCurrency',8,[['currency'=>'EUR']+$shop],[$ads],'hidden');
+                    $show('overflow',8,[['donation_amount_huf'=>PHP_INT_MAX]+$shop],[$ads],'hidden');
+                    $show('validAgain',9,[$shop],[$ads],'42000000');
+                    $call('foreignWithGrant','read',404,$owners[28],102,$case);
+                    $call('forgedEdit','edit',422,$who,$ngo,$case,['version'=>2,'period'=>'2026-10',
+                        'narrative'=>'unchanged','support'=>['total_minor'=>'1']]);
+                    $connection->query($wpdb->prepare('DELETE FROM wp_options WHERE option_name=%s',$key . '_grant'));
+                    check($own('removed')===$plain,'Removed right still exposed amounts.');
+                }
+                $supportDto = $dto;
+                if (($argv[3] ?? '') === '--delete-case') {
+                    check(DB_NAME === $schema && preg_match('/\\Ango_profile_test_[a-f0-9]{12}\\z/', $schema)
+                        && $connection->query('SELECT DATABASE()')->fetch_row()[0] === $schema, 'Wrong isolated schema.');
+                    $id = 102;
+                    $owner = $owners[$id];
+                    $case = $cases[$id];
+                    $table = sharity_ngo_report_table();
+                    $before = $profile($id, $owner)->get_data();
+                    $new = str_repeat('c', 32);
+                    $newKey = 'report_support_' . $id . '_' . $new;
+                    $call('A.new', 'create', 201, $owner, $id, '', ['report_id'=>$new, 'period'=>'2026-10',
+                        'narrative'=>'Fiktív közös ügy']);
+                    $call('A.newEdit', 'edit', 200, $owner, $id, $new, ['period'=>'2026-10',
+                        'version'=>1, 'narrative'=>'Fiktív közös ügy, ellenőrizve']);
+                    $call('A.newNoRight', 'read', 200, $owner, $id, $new);
+                    check(!isset($dto['A.newNoRight']['body']['report']['support']), 'Support before grant.');
+                    $binding = ['ngo_id'=>$id, 'report_id'=>$new, 'report_version'=>2, 'period'=>'2026-10',
+                        'campaign'=>'campaign-102', 'program'=>'program-102'];
+                    $grant = $binding + ['right'=>'support_read', 'sources'=>['shop','ad_network'], 'active'=>true,
+                        'representation_id'=>1, 'grant_hash'=>hash('sha256',$owner), 'expires'=>time()+180];
+                    $common = $binding + ['currency'=>'HUF','verified'=>true,'status'=>'credited',
+                        'beneficiary_credited'=>true, 'revision'=>1];
+                    $shop = $common + ['source'=>'shop','receipt'=>'s1','donation_amount_huf'=>300000,'partner_approved'=>true];
+                    $ads = $common + ['source'=>'ad_network','receipt'=>'a1','civil_minor'=>12000000,
+                        'allocated'=>true,'gross_settled'=>true];
+                    foreach ([1=>'complete', 2=>'corrected', 3=>'sameAmountNewRevision'] as $revision=>$label) {
+                        $network = [$ads];
+                        if ($revision > 1) {
+                            $network[] = ['revision'=>2,'civil_minor'=>9000000] + $ads;
+                        }
+                        if ($revision === 3) {
+                            $network[] = ['revision'=>3,'civil_minor'=>9000000] + $ads;
+                        }
+                        $facts = $binding + ['revision'=>$revision, 'shop'=>['revision'=>1,'items'=>[$shop]],
+                            'ad_network'=>['revision'=>$revision,'items'=>$network]];
+                        $raw = json_encode($facts, JSON_THROW_ON_ERROR);
+                        $put($newKey . '_facts', $raw);
+                        $put($newKey . '_grant',json_encode($grant + ['revision'=>$revision,
+                            'snapshot_sha256'=>hash('sha256',$raw)], JSON_THROW_ON_ERROR));
+                        $current = $call('A.new.' . $label, 'read', 200, $owner, $id, $new);
+                        check($current['report']['support'] === $dto['A.' . $label]['body']['report']['support'],
+                            'New synthetic binding differs from the accepted support view.');
+                    }
+                    $call('A.newForeign','read',404,$owners[28],$id,$new);
+                    $connection->begin_transaction();
+                    try {
+                        $connection->query($wpdb->prepare("DELETE FROM {$table} WHERE ngo_id=%d AND representation_id=1
+                            AND grant_hash=%s AND report_id=%s AND state='draft' AND version=2", $id, hash('sha256',$owner), $new));
+                        check($connection->affected_rows===1,'Expected one new synthetic report.');
+                        $connection->query($wpdb->prepare('DELETE FROM wp_options WHERE option_name IN (%s,%s)',
+                            $newKey . '_facts',$newKey . '_grant'));
+                        check($connection->affected_rows===2,'Expected two new synthetic options.');
+                        $connection->commit();
+                    } catch (Throwable $e) {
+                        $connection->rollback();
+                        throw $e;
+                    }
+                    $call('A.deleted','read',404,$owner,$id,$new);
+                    $list = $call('A.afterDelete','list',200,$owner,$id);
+                    check(count($list['reports'])===1 && $list['reports'][0]['report_id']===$case, 'Prior case changed.');
+                    check($call('A.original','read',200,$owner,$id,$case)===$textDto['A.read']['body']
+                        && $profile($id,$owner)->get_data()===$before,'Prior case or profile changed.');
+                    check((int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM wp_options WHERE option_name IN (%s,%s)',
+                        $newKey . '_facts',$newKey . '_grant'))===0,'New options remain.');
+                    $extra = array_diff_key($dto,$supportDto);
+                    check(count($extra)===10, 'Unexpected deletion proof.');
+                    echo 'REPORT_DELETION ',json_encode($extra, JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),PHP_EOL;
+                    $dto = $supportDto;
+                }
+                $dto = $textDto;
+            }
+            $connection->query("DELETE FROM wp_options WHERE option_name='sharity_ngo_report_product'");
+            $call('staleOption', 'edit', 404, $owners[28], 28, $cases[28], ['version' => 2] + $edit);
+            $connection->query($wpdb->prepare('INSERT INTO wp_options VALUES (%s,%s)',
+                'sharity_ngo_report_product', maybe_serialize($options['sharity_ngo_report_product'])));
+            $connection->query("UPDATE wp_sharity_ngo_representation SET state='revoked' WHERE id=1");
+            $call('revoked', 'read', 404, $owners[102], 102, $cases[102]);
+            $call('revokedEdit', 'edit', 404, $owners[102], 102, $cases[102], ['version' => 2] + $edit);
+            $connection->query("UPDATE wp_sharity_ngo_representation SET id=3,state='active' WHERE id=1");
+            $call('replaced', 'read', 404, $owners[102], 102, $cases[102]);
+            $options['sharity_ngo_report_product']['participants'][0][1] = 3;
+            $connection->query($wpdb->prepare("UPDATE wp_options SET option_value=%s WHERE option_name='sharity_ngo_report_product'",
+                maybe_serialize($options['sharity_ngo_report_product'])));
+            $call('reissued', 'scope', 200, $owners[102]);
+            $call('previousRepresentation', 'read', 404, $owners[102], 102, $cases[102]);
+            $connection->query("UPDATE stg_grants SET active=0 WHERE pseudo_id='fakeowner111'");
+            $call('inactiveGrant', 'scope', 401, $owners[102]);
+            $connection->query("UPDATE wp_impact_sharity_web_sessions SET expires_at_utc=UTC_TIMESTAMP()");
+            $call('expired', 'scope', 401, $owners[28]);
+            $table = sharity_ngo_report_table();
+            check((int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE version=2 AND state='draft'") === 2,
+                'Unexpected persisted versions.');
+            $connection->query("ALTER TABLE {$table} DROP INDEX recent");
+            $call('badSchema', 'scope', 503, $owners[28]);
+            if (isset($supportDto)) {
+                $supportDto += ['revoked'=>$dto['revoked'],'expired'=>$dto['expired']];
+                echo 'REPORT_SUPPORT ', json_encode($supportDto, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), PHP_EOL;
+            }
+            echo 'REPORT_PRODUCT ', json_encode($dto, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), PHP_EOL;
         }
         $connection->query('UPDATE stg_grants SET active=0');
         check($profile(28, $owners[28], ['version' => 1, 'draft' => $draft])->get_status() === 403, 'Revoked grant saved.');

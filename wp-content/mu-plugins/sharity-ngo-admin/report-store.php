@@ -24,23 +24,35 @@ function sharity_ngo_report_schema(string $database): void
 {
     $db = sharity_ngo_admin_advice_db();
     sharity_ngo_report_require_stage_database($db, $database);
+    sharity_ngo_report_check_table($db, true);
+}
+
+function sharity_ngo_report_check_table(mysqli $db, bool $apply): bool
+{
     $table = sharity_ngo_report_table();
-    if (!$db->query("CREATE TABLE IF NOT EXISTS {$table} (
-        ngo_id bigint unsigned NOT NULL,
-        representation_id bigint unsigned NOT NULL,
-        grant_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-        report_id char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-        create_digest char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-        period char(7) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-        narrative text NOT NULL,
-        version int unsigned NOT NULL,
-        state enum('draft','submitted') NOT NULL,
-        created_at datetime NOT NULL,
-        submitted_at datetime NULL,
-        PRIMARY KEY (ngo_id, representation_id, grant_hash, report_id),
-        KEY recent (ngo_id, representation_id, grant_hash, created_at, report_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
-        throw new RuntimeException('Report schema unavailable.');
+    $exists = sharity_ngo_admin_advice_rows($db,
+        'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$table]);
+    if (!$exists) {
+        if (!$apply) {
+            return false;
+        }
+        if (!$db->query("CREATE TABLE {$table} (
+            ngo_id bigint unsigned NOT NULL,
+            representation_id bigint unsigned NOT NULL,
+            grant_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            report_id char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            create_digest char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            period char(7) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            narrative text NOT NULL,
+            version int unsigned NOT NULL,
+            state enum('draft','submitted') NOT NULL,
+            created_at datetime NOT NULL,
+            submitted_at datetime NULL,
+            PRIMARY KEY (ngo_id, representation_id, grant_hash, report_id),
+            KEY recent (ngo_id, representation_id, grant_hash, created_at, report_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
+            throw new RuntimeException('Report schema unavailable.');
+        }
     }
     sharity_ngo_admin_advice_check_engines($db, [$table]);
     $columns = sharity_ngo_admin_advice_rows($db, "SHOW FULL COLUMNS FROM {$table}");
@@ -70,6 +82,13 @@ function sharity_ngo_report_schema(string $database): void
         || array_filter($keys, static fn(array $row) => $row['Sub_part'] !== null)) {
         throw new RuntimeException('Report schema does not enforce the scope key.');
     }
+    $recent = sharity_ngo_admin_advice_rows($db, "SHOW INDEX FROM {$table} WHERE Key_name = 'recent'");
+    usort($recent, static fn(array $a, array $b) => (int) $a['Seq_in_index'] <=> (int) $b['Seq_in_index']);
+    if (array_column($recent, 'Column_name') !== ['ngo_id', 'representation_id', 'grant_hash', 'created_at', 'report_id']
+        || array_filter($recent, static fn(array $row) => $row['Sub_part'] !== null)) {
+        throw new RuntimeException('Unexpected report recent index.');
+    }
+    return true;
 }
 
 function sharity_ngo_report_read_row(mysqli $db, array $scope, string $id): ?array
@@ -90,6 +109,48 @@ function sharity_ngo_report_project(array $row, bool $detail): array
     $view = array_intersect_key($row, array_flip($fields));
     $view['version'] = (int) $view['version'];
     return $view;
+}
+
+// The two source owners have not authorized a live reader. Only the isolated CLI fixture supplies inputs.
+function sharity_ngo_report_support_read(mysqli $db, array $scope, array $report): ?array
+{
+    if (PHP_SAPI !== 'cli' || !defined('SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC')
+        || SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC !== true || !preg_match('/\Ango_profile_test_[a-f0-9]{12}\z/', DB_NAME)) {
+        return null;
+    }
+    global $wpdb;
+    $name = 'report_support_' . $scope['ngo_id'] . '_' . $report['report_id'];
+    $rows = sharity_ngo_admin_advice_rows($db,
+        "SELECT option_name, option_value FROM {$wpdb->prefix}options WHERE option_name IN (?, ?) ORDER BY option_name FOR UPDATE",
+        [$name . '_grant', $name . '_facts']);
+    $locked = array_column($rows, 'option_value', 'option_name');
+    $raw = $locked[$name . '_facts'] ?? '';
+    $permission = $locked[$name . '_grant'] ?? '';
+    if (!$raw || !$permission || strlen($raw) > 262144 || strlen($permission) > 4096) {
+        return null;
+    }
+    $grant = json_decode($permission, true, 8);
+    $facts = json_decode($raw, true, 12);
+    if (!is_array($grant) || !is_array($facts) || ($grant['right'] ?? null) !== 'support_read'
+        || ($grant['sources'] ?? null) !== ['shop', 'ad_network'] || ($grant['active'] ?? null) !== true
+        || !is_int($grant['expires'] ?? null) || $grant['expires'] <= time()
+        || ($grant['representation_id'] ?? null) !== $scope['representation_id']
+        || ($grant['grant_hash'] ?? null) !== $scope['grant_hash']
+        || !sharity_report_id($grant['campaign'] ?? null) || !sharity_report_id($grant['program'] ?? null)
+        || !is_int($grant['revision'] ?? null) || $grant['revision'] < 1 || $grant['revision'] > 9007199254740991
+        || ($facts['revision'] ?? null) !== $grant['revision']
+        || ($grant['snapshot_sha256'] ?? null) !== hash('sha256', $raw)) {
+        return null;
+    }
+    $binding = ['ngo_id' => $scope['ngo_id'], 'report_id' => $report['report_id'],
+        'report_version' => $report['version'], 'period' => $report['period'],
+        'campaign' => $grant['campaign'], 'program' => $grant['program']];
+    foreach ($binding as $field => $value) {
+        if (($grant[$field] ?? null) !== $value || ($facts[$field] ?? null) !== $value) {
+            return null;
+        }
+    }
+    return sharity_ngo_report_support_rows($facts, $binding);
 }
 
 function sharity_ngo_report_list(mysqli $db, array $scope): array
