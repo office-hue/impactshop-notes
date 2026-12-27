@@ -1,3 +1,7 @@
+## 2026-12-27 — Impact Shop #383, a v2 olvasó állapota
+
+A #381 és #382 négy WordPress-fájlja mindkét környezetben betöltődött. A külön v2 indító mindkét helyen hiányzik, a POST út zárt. Az éles felület 22:31-kor négy kereskedői akciót és egy Vision Express kupont mutatott. A #383 helyi próbája sikeres. A csomag fogadása, az engedélyek, a Web javítása és a nyitás külön lépés.
+
 ## 2026-12-27 — A Vision Express kupon folytonossága
 
 A v2 partnerjegyzék önálló módosítása mellett a v1 hálózati gyorsítótár eredeti ellenőrzési ideje és kétórás lejárata megmarad. A teljes policy a frissítés írási védelmében továbbra is szerepel. A hálózati jog visszavonása azonnal elrejti az érintett kupont. A v2 jogosultság megszűnése lezárja az új olvasót.

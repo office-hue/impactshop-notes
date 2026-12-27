@@ -45,7 +45,10 @@ function maybe_serialize($v) { return is_array($v) || is_object($v) ? serialize(
 function wp_cache_delete($key, $group) {}
 function wp_strip_all_tags($v) { return strip_tags(preg_replace('~<(script|style)\b[^>]*>.*?</\1>~is', '', $v)); }
 function add_action($name, $callback) { $GLOBALS['coupon_actions'][$name] = $callback; }
-function register_rest_route($namespace, $path, $args) { $GLOBALS['coupon_route'] = [$namespace, $path, $args]; }
+function register_rest_route($namespace, $path, $args) {
+    $GLOBALS['coupon_route'] = [$namespace, $path, $args];
+    $GLOBALS['coupon_routes'][$namespace . $path] = $args;
+}
 function wp_next_scheduled($hook) { return $GLOBALS['coupon_cron'][$hook] ?? false; }
 function wp_schedule_event($time, $recurrence, $hook) { $GLOBALS['coupon_cron'][$hook] = $time; return true; }
 function wp_clear_scheduled_hook($hook) { unset($GLOBALS['coupon_cron'][$hook]); }
@@ -509,7 +512,8 @@ try { $cli(['refresh'], ['provider' => 'cj']); check(false, 'failed CLI refresh 
 catch (CouponCliHalt $e) { eq($e->getCode(), 1, 'CLI refresh nonzero for incomplete provider'); }
 $last = json_decode(end(WP_CLI::$lines), true);
 eq($last['error'], 'coupon_adapter_unavailable', 'CLI error diagnostic is redacted code');
-$GLOBALS['coupon_actions']['rest_api_init']();
+$registerCouponRoutes = $GLOBALS['coupon_actions']['rest_api_init'];
+$registerCouponRoutes();
 eq($GLOBALS['coupon_route'][0], 'sharity/v1', 'route namespace');
 eq($GLOBALS['coupon_route'][1], '/shopping/coupon-offers', 'route path');
 eq($GLOBALS['coupon_route'][2]['methods'], 'GET', 'route GET only');
@@ -700,4 +704,87 @@ eq($shops['items'][0]['moreAvailable'],true,'fourth item available');
 $GLOBALS['coupon_time'] += 60;
 eq($read($next)->get_error_data()['status'],409,'deadline');
 eq(count($GLOBALS['coupon_http']),$httpCount,'no provider reads');
+// Run the actual registration in separate PHP processes for absent, enabled and explicit OFF.
+$gateMode = $argv[1] ?? '--absent';
+check(in_array($gateMode, ['--absent', '--open', '--off'], true), 'known gate test mode');
+if ($gateMode !== '--absent') {
+    if ($gateMode === '--off') {
+        define('SHARITY_COUPON_V2_ENABLED', false);
+    }
+    require __DIR__ . '/../wp-content/mu-plugins/impactshop-coupon-v2-gate.php';
+}
+$GLOBALS['coupon_routes'] = [];
+$registerCouponRoutes();
+$routes = $GLOBALS['coupon_routes'];
+$v1 = 'sharity/v1/shopping/coupon-offers';
+$v2 = 'sharity/v2/shopping/coupon-offers';
+eq(array_keys($routes), $gateMode === '--open' ? [$v2, $v1] : [$v1], 'exact registered reader routes');
+eq($routes[$v1]['methods'], 'GET', 'old network reader stays GET');
+if ($gateMode === '--open') {
+    eq($routes[$v2]['methods'], 'POST', 'v2 POST only');
+    eq($routes[$v2]['permission_callback'], $routes[$v1]['permission_callback'], 'same service authorization');
+    eq($routes[$v2]['callback'], 'impactshop_coupon_v2_rest', 'existing v2 handler');
+}
+reset_fixture([$visionRows[0]]);
+$now = impactshop_coupon_now();
+$registry['expiresAt'] = impactshop_coupon_iso($now + 300);
+$registry['bindings'] = ['visionexpress' => $visionBinding];
+$registry['merchantBindings'] = [];
+$legacy = [
+    'schemaVersion' => 1, 'complete' => true, 'checkedAt' => impactshop_coupon_iso($now - 10),
+    'validUntil' => impactshop_coupon_iso($now + 180), 'authorityExpiresAt' => $registry['expiresAt'],
+    'approvedSources' => [], 'offers' => [],
+];
+for ($n = 1; $n <= 43; $n++) {
+    $key = 'fixture-' . $n;
+    $registry['bindings'][$key] = binding($key);
+    if ($n > 4) {
+        continue;
+    }
+    $source = ['merchantKey' => $key, 'merchantName' => 'Fixture ' . $n, 'merchantHost' => $key . '.example',
+        'sourceUrl' => 'https://' . $key . '.example/offer'];
+    $legacy['approvedSources'][] = $source;
+    $legacy['offers'][] = [
+        'id' => $key, 'merchantKey' => $key, 'merchantName' => $source['merchantName'], 'kind' => 'sale',
+        'benefitText' => 'Save now', 'conditionsText' => 'Selected products',
+        'startsAt' => impactshop_coupon_iso($now - 100), 'endsAt' => impactshop_coupon_iso($now + 240),
+        'sourceUrl' => $source['sourceUrl'],
+    ];
+}
+$catalog['coverage'] = 'partial';
+$catalog['legacyRetained'] = true;
+$catalog['offers'] = [];
+foreach (array_slice($legacy['offers'], 0, 2) as $offer) {
+    $key = $offer['merchantKey'];
+    $registry['merchantBindings'][$key] = [
+        'binding' => $registry['bindings'][$key], 'merchantName' => $offer['merchantName'],
+        'host' => $key . '.example', 'publicCode' => false,
+    ];
+    $catalog['offers'][] = $offer + ['bindingRef' => $key, 'sourceKeys' => ['demo']];
+}
+$visionPolicy['catalogAuthority'] = $registry;
+update_option('impactshop_coupon_policy_v1', $visionPolicy, false);
+eq(impactshop_coupon_refresh('dognet')['status'], 'complete', 'synthetic Vision cache');
+unset($catalog['legacyDigest']);
+$catalog['legacyDigest'] = hash('sha256', serialize([$legacy, $catalog]));
+$snapshot = $legacy + ['catalog' => $catalog];
+update_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION, $snapshot, false);
+$httpCount = count($GLOBALS['coupon_http']);
+$vision = request([$visionBinding])->data['items'][0]['benefits'];
+eq(array_column($vision['offers'], 'code'), ['WS2026'], 'one Vision coupon');
+eq(sharity_shopping_merchant_offers_public_projection($snapshot, $now)['offers'], $legacy['offers'], 'all four legacy offers');
+if ($gateMode === '--open') {
+    $input['bindings'] = array_values($registry['bindings']);
+    $post = $routes[$v2]['callback'];
+    $GLOBALS['coupon_authorized'] = false;
+    eq($post(new CouponRequest($input))->get_error_data()['status'], 401, 'anonymous denied');
+    $GLOBALS['coupon_authorized'] = true;
+    $response = $post(new CouponRequest($input));
+    eq($response->status, 200, 'all 44 bindings');
+    eq(count($response->data['items']), 3, 'two merchant offers and one Vision coupon');
+    eq($response->data['coverage'], 'partial', 'no complete count on partial coverage');
+    array_pop($input['bindings']);
+    eq($post(new CouponRequest($input))->get_error_data()['status'], 403, '43 of 44 denied');
+}
+eq(count($GLOBALS['coupon_http']), $httpCount, 'registration and reads do not refresh providers');
 echo "PASS $assertions assertions (offline; no DB/network)\n";
