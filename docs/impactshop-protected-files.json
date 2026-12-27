@@ -100,6 +100,7 @@
     "scripts/sharity-ngo-catalog-reservation-schema.sql",
     "wp-content/mu-plugins/impactshop-admitad.php",
     "wp-content/mu-plugins/impactshop-coupon-feed.php",
+    "wp-content/mu-plugins/impactshop-coupon-v2-gate.php",
     "wp-content/mu-plugins/impactshop-tradetracker.php"
   ],
   "additive_globs": [
