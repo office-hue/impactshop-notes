@@ -213,6 +213,24 @@ foreach (['teljes árú', 'új kollekciós', 'webshopban', 'nem összevonható',
 eq($corrected['endsAt'], null, 'no invented commercial expiry');
 eq(count($GLOBALS['coupon_http']), 1, 'projection of the corrected coupon makes no upstream call');
 
+$withCatalog = $visionPolicy;
+$withCatalog['catalogAuthority'] = ['version'=>str_repeat('a',64),'expiresAt'=>impactshop_coupon_iso(impactshop_coupon_now()+300),
+    'bindings'=>['visionexpress'=>$visionBinding],'merchantBindings'=>[]];
+update_option('impactshop_coupon_policy_v1',$withCatalog,false);
+eq(request([$visionBinding])->data['items'][0]['benefits'],$vision,'new merchant registry preserves original network cache');
+eq(count($GLOBALS['coupon_http']),1,'registry update reads no upstream data');
+$withCatalog['catalogAuthority']['version'] = str_repeat('b',64);
+update_option('impactshop_coupon_policy_v1',$withCatalog,false);
+eq(request([$visionBinding])->data['items'][0]['benefits'],$vision,'merchant authority rotation preserves the coupon');
+$GLOBALS['coupon_time'] += 3600;
+eq(impactshop_coupon_refresh('dognet')['status'],'complete','next normal refresh with merchant registry');
+eq(request([$visionBinding])->data['items'][0]['benefits']['offers'],$vision['offers'],'refresh retains Vision');
+update_option('impactshop_coupon_policy_v1',$visionPolicy,false);
+eq(request([$visionBinding])->data['items'][0]['benefits']['offers'],$vision['offers'],'registry removal leaves v1 intact');
+$GLOBALS['coupon_time'] += 7200;
+eq(request([$visionBinding])->data['items'][0]['benefits']['offers'],[],'two-hour boundary remains strict');
+$GLOBALS['coupon_time'] -= 7200;
+
 foreach (['publicationAllowed' => false, 'attributionCompatibility' => 'unknown'] as $field => $value) {
     $revoked = $visionPolicy;
     $revoked['bindings'][0][$field] = $value;
@@ -403,6 +421,15 @@ check(get_option('impactshop_coupon_snapshot_v1_dognet') === false, 'late result
 reset_fixture();
 $GLOBALS['coupon_responder'] = function () { $p = get_option('impactshop_coupon_policy_v1'); $p['bindings'][0]['publicationAllowed'] = false; update_option('impactshop_coupon_policy_v1', $p, false); return response([row()]); };
 eq(impactshop_coupon_refresh('dognet')->get_error_code(), 'coupon_publication_fenced', 'policy revoke during refresh fences publication');
+reset_fixture();
+$GLOBALS['coupon_responder'] = function () {
+    $changed = get_option('impactshop_coupon_policy_v1');
+    $changed['catalogAuthority'] = ['version'=>str_repeat('b',64)];
+    update_option('impactshop_coupon_policy_v1',$changed,false);
+    return response([row()]);
+};
+eq(impactshop_coupon_refresh('dognet')->get_error_code(),'coupon_publication_fenced','full policy still fences writes');
+eq(get_option('impactshop_coupon_snapshot_v1_dognet'),false,'no publication under changed policy');
 reset_fixture();
 $other = ['owner' => 'another-owner', 'expiresAt' => impactshop_coupon_now() + 180];
 $GLOBALS['coupon_responder'] = function () use ($other) { update_option('impactshop_coupon_refresh_lock_v1_dognet', $other, false); return response([row()]); };
@@ -646,6 +673,11 @@ $first = $read($input);
 eq($first->headers['Cache-Control'],'private, no-store','v2 private');
 eq(count($first->data['items']),10,'first page');
 eq($first->data['total'],11,'exact total');
+$withoutAuthority = $policy;
+unset($withoutAuthority['catalogAuthority']);
+update_option('impactshop_coupon_policy_v1',$withoutAuthority,false);
+eq($read($input)->get_error_data()['status'],503,'revoked catalog authority closes v2');
+update_option('impactshop_coupon_policy_v1',$policy,false);
 $subsecond = array_replace($registry,['expiresAt'=>str_replace('Z','.596Z',$registry['expiresAt'])]);
 $subInput = array_replace($input,['authorityExpiresAt'=>$subsecond['expiresAt']]);
 eq(impactshop_coupon_v2_page($subInput,$subsecond,impactshop_coupon_config(),$policy,$legacy+['catalog'=>$catalog],$now)->data['total'],11,'signed milliseconds');
