@@ -284,4 +284,140 @@ try {
     check_offer($error->getMessage() === 'invalid_affiliate_snapshot', 'affiliate writer rejects editorial key');
 }
 
-echo $GLOBALS['checks'] . " merchant-offers checks passed\n";
+
+// Sales transport fixtures and an independent, explicitly synthetic operator approval.
+$catalogFixture = json_decode('[{"coverage":"complete","expectedSources":["deals"],"mode":"snapshot","offers":[{"benefitText":"Summer sale","bindingRef":"demo-binding","campaignId":"c1","conditionsText":"All visitors","endsAt":"2030-01-05T00:00:00Z","id":"one","kind":"sale","market":"HU","merchantKey":"demo","merchantName":"Demo","redeemMode":"automatic","sourceKeys":["deals"],"sourceUrl":"https://demo.example/item","startsAt":"2030-01-01T00:00:00Z"}],"periodEnd":"2030-01-03T08:00:00Z","previousVersion":null,"revocations":[],"schemaVersion":2,"sourceVersion":"10cc7f9ca23b661988b6ad27280a8302cd35a62f2f4e727cd03b39158e568be3","sources":[{"checkedAt":"2030-01-03T08:00:00Z","count":1,"sourceKey":"deals","status":"complete","type":"snapshot","validUntil":"2030-01-04T08:00:00Z","version":"a1"}]},{"mode":"revoke","periodEnd":"2030-01-03T08:10:00Z","previousVersion":"10cc7f9ca23b661988b6ad27280a8302cd35a62f2f4e727cd03b39158e568be3","revocations":[{"campaignId":"c1","market":"HU","merchantKey":"demo","revokedAt":"2030-01-03T08:09:00Z"}],"schemaVersion":2,"sourceVersion":"a4456aa0bbe4d6428ed39fa91a563a4b50b5356b9ce7f7b8f66bab683066e943"}]', true, 32, JSON_THROW_ON_ERROR);
+[$catalogSnapshot, $catalogWithdrawal] = $catalogFixture;
+$catalogNow = strtotime('2030-01-03T08:10:00Z');
+$approval = [
+    'authorityExpiresAt' => '2030-01-04T08:00:00Z',
+    'authorityVersion' => str_repeat('a',64),
+    'expectedSources' => ['deals'],
+    'bindings' => ['demo-binding' => ['merchantKey'=>'demo', 'merchantName'=>'Demo',
+        'host'=>'demo.example', 'sourceKeys'=>['deals'], 'publicCode'=>true]],
+];
+$approvalFolder = sys_get_temp_dir().'/coupon-approval-'.bin2hex(random_bytes(8));
+check_offer(mkdir($approvalFolder,0700), 'temporary operator directory');
+$approvalFile = realpath($approvalFolder).'/approval.json';
+try {
+    foreach ([$catalogSnapshot, $catalogWithdrawal] as $package) {
+        $proof = $approval + ['mode'=>$package['mode'], 'periodEnd'=>$package['periodEnd'],
+            'sourceVersion'=>$package['sourceVersion'], 'sha256'=>hash('sha256',sharity_merchant_catalog_json($package)),
+            'approvedUntil'=>'2030-01-03T08:20:00Z'];
+        $umask = umask(0077);
+        file_put_contents($approvalFile,sharity_merchant_catalog_json($proof));
+        umask($umask);
+        $verified = sharity_merchant_catalog_approval($approvalFile,$package,$catalogNow);
+        check_offer($verified['sha256']===$proof['sha256'],'separate approval matches exact bytes');
+        foreach ([array_replace($package,['periodEnd'=>'2030-01-03T08:12:00Z']),array_replace($package,['mode'=>'other'])] as $other) {
+            try {
+                sharity_merchant_catalog_approval($approvalFile,$other,$catalogNow);
+                throw new LogicException('approval reused for another package');
+            } catch (RuntimeException $error) { check_offer($error->getMessage()==='catalog_approval_mismatch','reject unrelated package'); }
+        }
+        try {
+            sharity_merchant_catalog_approval($approvalFile,$package,$catalogNow+600);
+            throw new LogicException('expired approval accepted');
+        } catch (RuntimeException $error) { check_offer($error->getMessage()==='catalog_approval_mismatch','expired approval denied'); }
+    }
+} finally {
+    if (is_file($approvalFile)) { unlink($approvalFile); }
+    rmdir($approvalFolder);
+}
+$catalogBefore = ['schemaVersion'=>1, 'editorialOffer'=>['marker'=>'retain']];
+$planRow = ['option_id'=>7, 'option_value'=>serialize($catalogBefore)];
+$catalogPlan = static fn($row, $package, $at, $approved = null) =>
+    sharity_merchant_offers_option_plan($row, 'fixture', 'wp_options', 'catalog', $package, $at, null, $approved);
+[$receipt, $value] = $catalogPlan($planRow, $catalogSnapshot, $catalogNow, $approval);
+check_offer($receipt['sha256'] === '5b10398d02304adb57ab1d86500e61930c774964a184db52f78a0219a989aeae', 'canonical snapshot bytes');
+$accepted = unserialize($value, ['allowed_classes'=>false]);
+check_offer($accepted['editorialOffer'] === $catalogBefore['editorialOffer'], 'editorial retained');
+check_offer(sharity_shopping_merchant_offers_public_projection($accepted, $catalogNow)['status']==='available', 'v1 projection');
+$planRow['option_value'] = $value;
+[, $replay] = $catalogPlan($planRow, $catalogSnapshot, $catalogNow, $approval);
+check_offer($replay === $value, 'same package no change');
+[$receipt, $value] = $catalogPlan($planRow, $catalogWithdrawal, $catalogNow);
+check_offer($receipt['sha256'] === 'ca5368c31c33e42c67a0e75b1af305c6cc6e3db063adaf1c50d574c6a249b073', 'canonical revocation bytes');
+$withdrawn = unserialize($value, ['allowed_classes'=>false]);
+check_offer($withdrawn['catalog']['offers'] === [] && $withdrawn['offers'] === [], 'revoked from both readers');
+check_offer($withdrawn['validUntil'] === $accepted['validUntil'] && $withdrawn['catalog']['periodEnd'] === $accepted['catalog']['periodEnd'], 'withdrawal cannot extend validity');
+$planRow['option_value'] = $value;
+[, $repeatedWithdrawal] = $catalogPlan($planRow, $catalogWithdrawal, $catalogNow);
+check_offer($repeatedWithdrawal === $value, 'withdrawal replay preserves the accepted state');
+foreach ([$catalogSnapshot, array_replace($catalogWithdrawal,['periodEnd'=>'2030-01-03T08:11:00Z'])] as $late) {
+    try {
+        $catalogPlan($planRow, $late, $catalogNow+120, $approval);
+        throw new LogicException('old packet accepted');
+    } catch (RuntimeException $e) { check_offer(true, 'late or changed packet denied'); }
+}
+foreach (['2030-01-03T15:14:59Z'=>'complete','2030-01-03T15:15:00Z'=>'partial',
+    '2030-01-04T08:15:00Z'=>'partial'] as $date=>$coverage) {
+    check_offer(sharity_merchant_catalog_coverage($accepted['catalog'],strtotime($date)) === $coverage,'Budapest scheduled round');
+}
+check_offer(sharity_shopping_merchant_offers_public_projection($accepted, strtotime('2030-01-03T15:15:00Z'))['status']==='unavailable','missing round does not show false zero');
+$altered = $accepted;
+$altered['catalog']['offers'] = [];
+check_offer(sharity_shopping_merchant_offers_public_projection($altered, $catalogNow)['status']==='unavailable',
+    'inconsistent catalog cannot revive the old view');
+try {
+    $catalogPlan(['option_id'=>7,'option_value'=>serialize($altered)], $catalogWithdrawal, $catalogNow);
+    throw new LogicException('invalid catalog predecessor accepted');
+} catch (RuntimeException $error) {
+    check_offer($error->getMessage()==='catalog_invalid_preimage','invalid catalog predecessor rejected');
+}
+$partial = $catalogSnapshot;
+$partial['periodEnd'] = '2030-01-03T08:11:00Z';
+$partial['previousVersion'] = $catalogSnapshot['sourceVersion'];
+$partial['coverage'] = 'partial';
+$partial['sources'][0]['status'] = 'temporary';
+unset($partial['sourceVersion']);
+$partial['sourceVersion'] = hash('sha256', sharity_merchant_catalog_json($partial));
+$planRow['option_value'] = serialize($accepted);
+[, $partialValue] = $catalogPlan($planRow, $partial, $catalogNow+120, $approval);
+$partialAccepted = unserialize($partialValue, ['allowed_classes'=>false]);
+check_offer($partialAccepted['catalog']['offers'] === $accepted['catalog']['offers'] && !$partialAccepted['complete'], 'temporary previous data retained for v2 only');
+foreach (['startsAt','benefitText'] as $field) {
+    $changed = $partial;
+    $changed['offers'][0][$field] = $field === 'startsAt' ? '2030-01-02T00:00:00Z' : 'different';
+    unset($changed['sourceVersion']);
+    $changed['sourceVersion'] = hash('sha256', sharity_merchant_catalog_json($changed));
+    try {
+        $catalogPlan($planRow, $changed, $catalogNow+120, $approval);
+        throw new LogicException('changed fallback accepted');
+    } catch (RuntimeException $e) { check_offer($e->getMessage()==='catalog_fallback_offer', 'fallback must match'); }
+}
+$legacyFour = $plain;
+$legacyFour['offers'] = [];
+for ($i=0; $i<4; $i++) {
+    $legacyFour['offers'][] = array_replace($plainOffer, ['id'=>'legacy-'.$i]);
+}
+$firstPartial = $catalogSnapshot;
+$firstPartial['coverage'] = 'partial';
+$firstPartial['expectedSources'][] = 'missing';
+$firstPartial['sources'][] = ['sourceKey'=>'missing','type'=>'newsletter','version'=>null,'status'=>'missing',
+    'checkedAt'=>null,'validUntil'=>null,'count'=>0];
+unset($firstPartial['sourceVersion']);
+$firstPartial['sourceVersion'] = hash('sha256',sharity_merchant_catalog_json($firstPartial));
+$auth = array_replace($approval,['expectedSources'=>$firstPartial['expectedSources'],
+    'legacySha256'=>hash('sha256',serialize($legacyFour))]);
+$prepared = sharity_merchant_catalog_receive($legacyFour,$firstPartial,$now,$auth);
+check_offer(sharity_shopping_merchant_offers_public_projection($prepared,$now) === $project($legacyFour,$now),
+    'partial first handoff retains the exact four approved v1 offers');
+check_offer(sharity_shopping_merchant_offers_public_projection($prepared,strtotime($legacyFour['validUntil'])) === $unavailable,
+    'approval cannot extend the v1 deadline');
+$auth['legacySha256'] = str_repeat('0',64);
+try {
+    sharity_merchant_catalog_receive($legacyFour,$firstPartial,$now,$auth);
+    throw new LogicException('incorrect predecessor accepted');
+} catch (RuntimeException $error) {
+    check_offer($error->getMessage()==='catalog_legacy_approval_required','different predecessor denied');
+}
+$revoke = $catalogWithdrawal;
+$revoke['periodEnd'] = '2030-01-03T12:00:00Z';
+$revoke['previousVersion'] = $firstPartial['sourceVersion'];
+$revoke['revocations'][0]['merchantKey'] = $plainOffer['merchantKey'];
+unset($revoke['sourceVersion']);
+$revoke['sourceVersion'] = hash('sha256',sharity_merchant_catalog_json($revoke));
+$removed = sharity_merchant_catalog_receive($prepared,$revoke,$now,null);
+check_offer(sharity_shopping_merchant_offers_public_projection($removed,$now)['offers']===[],'revoked merchant excluded from retained legacy');
+echo $GLOBALS['checks'] . " merchant-offers checks including v2 passed\n";
