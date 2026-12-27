@@ -199,9 +199,49 @@ function sharity_shopping_merchant_offers_editorial(mixed $offer, int $now): ?ar
     return $offer;
 }
 
+/** The receiver can detect a missed round even when the sender is silent. */
+function sharity_merchant_catalog_coverage(array $catalog, int $now): string
+{
+    $period = sharity_shopping_merchant_offers_date($catalog['periodEnd'] ?? null);
+    if ($period === null || $period > $now || ($catalog['coverage'] ?? null) !== 'complete') {
+        return 'partial';
+    }
+    $local = (new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone('Europe/Budapest'));
+    $due = $local->setTime(16, 0);
+    if ($now < $due->getTimestamp() + 900) {
+        $due = $local->setTime(9, 0);
+        if ($now < $due->getTimestamp() + 900) {
+            $due = $local->modify('-1 day')->setTime(16, 0);
+        }
+    }
+    return $period >= $due->getTimestamp() ? 'complete' : 'partial';
+}
+
+function sharity_merchant_catalog_campaign(array $row): string
+{
+    return json_encode([$row['merchantKey'], $row['market'], $row['campaignId']], JSON_THROW_ON_ERROR);
+}
+
+function sharity_merchant_catalog_matches(array $snapshot): bool
+{
+    $catalog = $snapshot['catalog'] ?? null;
+    if (!is_array($catalog) || ($catalog['schemaVersion'] ?? null) !== 2) { return false; }
+    $digest = $catalog['legacyDigest'] ?? null;
+    unset($catalog['legacyDigest']);
+    $legacy = array_diff_key($snapshot, ['catalog'=>1, 'editorialOffer'=>1]);
+    return is_string($digest) && hash_equals($digest, hash('sha256', serialize([$legacy, $catalog])));
+}
+
 function sharity_shopping_merchant_offers_public_projection(mixed $snapshot, int $now): array
 {
     $affiliate = sharity_shopping_merchant_offers_project($snapshot, $now);
+    if (is_array($snapshot) && array_key_exists('catalog', $snapshot)) {
+        $catalog = $snapshot['catalog'];
+        if (!sharity_merchant_catalog_matches($snapshot) || (($catalog['legacyRetained'] ?? false) !== true
+            && sharity_merchant_catalog_coverage($catalog, $now) !== 'complete')) {
+            $affiliate = sharity_shopping_merchant_offers_project(null, $now);
+        }
+    }
     if (!is_array($snapshot) || ($snapshot['schemaVersion'] ?? null) !== 1) {
         return $affiliate;
     }
