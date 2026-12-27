@@ -9121,3 +9121,7 @@ Külön Payment-ág az első jelentés vásárláskori kampánykötéséhez. Az 
 ## 2026-12-22 — A Civil útmutató kifizetési szövege
 
 Két jóváhagyott magyar és angol HTML-sablon a jelenlegi éles elődre szűkítve. A főági, még kiadatlan havi és szintbónusz-változat az eredeti commitban megmaradt. Kiadás a két fájl exact main és Bástya-egyezése, majd a nyilvános HU/EN ellenőrzés után jelölhető sikeresnek.
+
+## 2026-12-27 — Impact Shop #383, a külön v2 indító helyi ellenőrzése
+
+A két környezetben ellenőrzött hiányzó előd alapján a helyi próbában a védett telepítő 0444 móddal helyezte el az indítót, majd visszaállította a hiányzó állapotot. A friss PHP-folyamatokban a zárt, nyitott és kifejezetten tiltott állapot ellenőrzése sikerült. A négy v1 akció és a Vision kupon megmaradt. Az indító telepítése és az éles katalógus fogadása függő. [Kiadási jegyzet](docs/protected-change-records/2026-12-27-shopping-coupon-v2-gate.md)
