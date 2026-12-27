@@ -170,8 +170,12 @@ final class ImpactShop_TradeTracker
             'sslverify' => true, 'limit_response_size' => $remainingBytes + 1, 'cookies' => array_values($this->cookies),
             'headers' => ['Content-Type' => 'application/soap+xml; charset=utf-8; action="' . self::ENDPOINT . '/' . $method . '"'],
             'body' => $doc->saveXML()]);
-        if (is_wp_error($response) || !is_array($response)) { $this->fail('tt_transport'); }
+        if (is_wp_error($response) || !is_array($response)) {
+            $temporary = function_exists('impactshop_coupon_timeout') && impactshop_coupon_timeout($response);
+            $this->fail($temporary ? 'tt_temporary' : 'tt_transport');
+        }
         $status = wp_remote_retrieve_response_code($response);
+        if (in_array($status, [502, 503, 504], true)) { $this->fail('tt_temporary'); }
         if ($status === 401 || $status === 403) { $this->fail('tt_auth'); }
         if ($status === 429) { $this->fail('tt_rate_limit'); }
         if ($status !== 200 && $status !== 500) { $this->fail('tt_transport'); }

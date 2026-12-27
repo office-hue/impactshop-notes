@@ -33,6 +33,16 @@ if (!function_exists('impactshop_coupon_clock')) { function impactshop_coupon_cl
 function impactshop_coupon_iso($time) { return gmdate('Y-m-d\TH:i:s\Z', $time); }
 function impactshop_coupon_providers() { return ['dognet', 'cj', 'admitad', 'tradetracker']; }
 function impactshop_coupon_error($code) { return new WP_Error('coupon_' . $code, 'Coupon source unavailable.'); }
+/** A generic transport error does not establish a transient outage. */
+function impactshop_coupon_timeout($error) {
+    if (!is_wp_error($error) || !method_exists($error, 'get_error_code')) { return false; }
+    return $error->get_error_code() === 'http_request_timeout'
+        || ($error->get_error_code() === 'http_request_failed' && method_exists($error, 'get_error_message')
+            && str_starts_with($error->get_error_message(), 'cURL error 28:'));
+}
+function impactshop_coupon_temporary(array $withheld) {
+    return new WP_Error('coupon_temporary', 'Coupon source unavailable.', array_keys($withheld));
+}
 function impactshop_coupon_list($value) { return is_array($value) && array_keys($value) === range(0, count($value) - 1) || $value === []; }
 function impactshop_coupon_stamp($value) {
     if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/D', $value)) { return false; }
@@ -225,7 +235,14 @@ function impactshop_coupon_read_dognet($policy, $mapping, $started) {
                 'headers' => ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json', 'Accept' => 'application/json'],
                 'body' => json_encode(['per-page' => 100, 'ad_channel_id' => (int) $channel, 'filter' => [['validity' => ['eq' => 'present']]]]),
             ]);
-            if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) { return impactshop_coupon_error('transport'); }
+            if (is_wp_error($response)) {
+                return impactshop_coupon_timeout($response) ? impactshop_coupon_temporary($withheld) : impactshop_coupon_error('transport');
+            }
+            $http = wp_remote_retrieve_response_code($response);
+            if (in_array($http, [502, 503, 504], true)) { return impactshop_coupon_temporary($withheld); }
+            if ($http === 401 || $http === 403) { return impactshop_coupon_error('auth'); }
+            if ($http === 429) { return impactshop_coupon_error('rate_limit'); }
+            if ($http !== 200) { return impactshop_coupon_error('transport'); }
             $body = wp_remote_retrieve_body($response); $bytes += strlen($body);
             if (strlen($body) > 1048576 || $bytes > 1048576 || impactshop_coupon_clock() - $started >= 60) { return impactshop_coupon_error('limits'); }
             $data = json_decode($body, true, 32);
@@ -304,6 +321,7 @@ function impactshop_coupon_read_cj($policy, $mapping, $started) {
             if ($remaining <= 0 || ++$requests > 20) { return impactshop_coupon_error('limits'); }
             try { $data = ImpactShop_CJ::read_coupon_page($type, $page, min(8, $remaining)); }
             catch (RuntimeException $e) {
+                if ($e->getMessage() === 'coupon_temporary') { return impactshop_coupon_temporary($withheld); }
                 $known = ['coupon_auth', 'coupon_rate_limit', 'coupon_transport', 'coupon_limits', 'coupon_schema'];
                 return new WP_Error(in_array($e->getMessage(), $known, true) ? $e->getMessage() : 'coupon_transport', 'Coupon source unavailable.');
             }
@@ -408,7 +426,8 @@ function impactshop_coupon_read_tradetracker($policy, $mapping, $started, $clien
         }
         return array_key_exists('timeZone', $campaign) && ($campaign['timeZone'] === null || is_string($campaign['timeZone']));
     };
-    $failure = static function ($e) {
+    $failure = static function ($e) use (&$withheld) {
+        if ($e instanceof RuntimeException && $e->getMessage() === 'tt_temporary') { return impactshop_coupon_temporary($withheld); }
         $codes = ['tt_auth' => 'auth', 'tt_rate_limit' => 'rate_limit', 'tt_limits' => 'limits',
             'tt_scope' => 'scope_mismatch', 'tt_schema' => 'schema_invalid', 'tt_input' => 'schema_invalid'];
         return impactshop_coupon_error($codes[$e instanceof RuntimeException ? $e->getMessage() : ''] ?? 'transport');
@@ -501,6 +520,22 @@ function impactshop_coupon_refresh($provider) {
         $attempted = impactshop_coupon_stamp($previous['attemptedAt'] ?? null);
         if (in_array($provider, ['cj', 'tradetracker'], true) && $attempted !== false && $attempted + 120 > $now) { return impactshop_coupon_error('rate_limit'); }
         if (!impactshop_coupon_fence($provider, $lock, $configHash, $policyHash)) { return impactshop_coupon_error('publication_fenced'); }
+        // A failed attempt can retain only the last committed, same-policy snapshot.
+        $snapshotName = 'impactshop_coupon_snapshot_v1_' . $provider;
+        $last = get_option($snapshotName, null);
+        if (is_array($last) && ($previous['configHash'] ?? null) === $configHash
+            && ($previous['policyHash'] ?? null) === $policyHash
+            && ($last['configHash'] ?? null) === $configHash && ($last['policyHash'] ?? null) === $policyHash
+            && is_string($last['owner'] ?? null) && ($last['withheld'] ?? null) === []) {
+            $digest = impactshop_coupon_fingerprint($last);
+            if ((($previous['status'] ?? null) === 'complete' && ($previous['owner'] ?? null) === $last['owner']
+                    && ($previous['checkedAt'] ?? null) === ($last['checkedAt'] ?? null))
+                || (($previous['status'] ?? null) === 'failed' && ($previous['error'] ?? null) === 'coupon_temporary'
+                    && ($previous['previousDigest'] ?? null) === $digest)) {
+                $state['previousDigest'] = $digest;
+                $state['blocked'] = $previous['blocked'] ?? [];
+            }
+        }
         if (!update_option($stateName, $state, false)) { return impactshop_coupon_error('storage_failed'); }
         if ($provider === 'tradetracker') {
             // Explicit server inputs only; never persist or refresh credentials here.
@@ -523,7 +558,18 @@ function impactshop_coupon_refresh($provider) {
         }
         if (!impactshop_coupon_fence($provider, $lock, $configHash, $policyHash)) { return impactshop_coupon_error('publication_fenced'); }
         if (is_wp_error($result)) {
-            impactshop_coupon_cas($stateName, $state, array_merge($state, ['status' => 'failed', 'error' => $result->get_error_code()]));
+            $failed = array_merge($state, ['status' => 'failed', 'error' => $result->get_error_code()]);
+            if ($failed['error'] !== 'coupon_temporary') {
+                unset($failed['previousDigest'], $failed['blocked']);
+            } elseif (isset($failed['previousDigest'])) {
+                $blocked = $result->get_error_data();
+                if (!is_array($blocked) || !is_array($failed['blocked'])) {
+                    unset($failed['previousDigest']);
+                } else {
+                    $failed['blocked'] = array_values(array_unique(array_merge($failed['blocked'], $blocked)));
+                }
+            }
+            impactshop_coupon_cas($stateName, $state, $failed);
             return $result;
         }
         $finished = impactshop_coupon_now();
@@ -534,12 +580,14 @@ function impactshop_coupon_refresh($provider) {
             impactshop_coupon_cas($stateName, $state, array_merge($state, ['status' => 'failed', 'error' => 'coupon_limits']));
             return impactshop_coupon_error('limits');
         }
-        if (!update_option('impactshop_coupon_snapshot_v1_' . $provider, $snapshot, false)) {
+        if (!update_option($snapshotName, $snapshot, false)) {
             impactshop_coupon_cas($stateName, $state, array_merge($state, ['status' => 'failed', 'error' => 'coupon_storage_failed']));
             return impactshop_coupon_error('storage_failed');
         }
+        $accepted = array_merge($state, ['status' => 'complete', 'checkedAt' => $snapshot['checkedAt']]);
+        unset($accepted['previousDigest'], $accepted['blocked']);
         if (!impactshop_coupon_fence($provider, $lock, $configHash, $policyHash)
-            || !impactshop_coupon_cas($stateName, $state, array_merge($state, ['status' => 'complete', 'checkedAt' => $snapshot['checkedAt']]))) { return impactshop_coupon_error('publication_fenced'); }
+            || !impactshop_coupon_cas($stateName, $state, $accepted)) { return impactshop_coupon_error('publication_fenced'); }
         return ['provider' => $provider, 'status' => 'complete', 'checkedAt' => $snapshot['checkedAt'], 'withheldBindings' => count($snapshot['withheld'])];
     } finally {
         impactshop_coupon_cas('impactshop_coupon_refresh_lock_v1_' . $provider, $lock, null, true);
@@ -569,7 +617,7 @@ function impactshop_coupon_empty($status, $reason = null, $checkedAt = null) {
     return $value;
 }
 /** Cache-only projection: never initiates provider I/O. */
-function impactshop_coupon_project($binding, $config, $policy, $now = null) {
+function impactshop_coupon_project($binding, $config, $policy, $now = null, $full = false) {
     $now = $now === null ? impactshop_coupon_now() : $now;
     $provider = $binding['providerKey'];
     if (!impactshop_coupon_implemented($provider) || !in_array($provider, $config['enabledProviders'], true)) { return impactshop_coupon_empty('not_checked'); }
@@ -580,8 +628,20 @@ function impactshop_coupon_project($binding, $config, $policy, $now = null) {
     $snapshot = get_option('impactshop_coupon_snapshot_v1_' . $provider, null);
     $state = get_option('impactshop_coupon_refresh_state_v1_' . $provider, null);
     $checked = is_array($snapshot) && impactshop_coupon_stamp($snapshot['checkedAt'] ?? null) !== false ? $snapshot['checkedAt'] : null;
-    if (!is_array($snapshot) || ($snapshot['schemaVersion'] ?? null) !== 1 || !is_array($state) || ($state['status'] ?? null) !== 'complete'
-        || ($state['owner'] ?? null) !== ($snapshot['owner'] ?? null)
+    $complete = ($state['status'] ?? null) === 'complete' && is_string($snapshot['owner'] ?? null)
+        && ($state['owner'] ?? null) === $snapshot['owner'] && ($state['checkedAt'] ?? null) === $checked;
+    $fallback = false;
+    if (is_array($snapshot) && is_array($state) && ($state['previousDigest'] ?? null) === impactshop_coupon_fingerprint($snapshot)
+        && ($state['configHash'] ?? null) === impactshop_coupon_fingerprint($config)
+        && ($state['policyHash'] ?? null) === impactshop_coupon_fingerprint($policy)) {
+        $fallback = ($state['status'] ?? null) === 'failed' && ($state['error'] ?? null) === 'coupon_temporary';
+        if (($state['status'] ?? null) === 'refreshing') {
+            $lock = get_option('impactshop_coupon_refresh_lock_v1_' . $provider, null);
+            $fallback = is_array($lock) && is_string($state['owner'] ?? null)
+                && ($lock['owner'] ?? null) === $state['owner'] && ($lock['expiresAt'] ?? 0) > $now;
+        }
+    }
+    if (!is_array($snapshot) || ($snapshot['schemaVersion'] ?? null) !== 1 || !is_array($state) || (!$complete && !$fallback)
         || ($snapshot['configHash'] ?? null) !== impactshop_coupon_fingerprint($config)
         || ($snapshot['policyHash'] ?? null) !== impactshop_coupon_fingerprint($policy)
         || !is_array($snapshot['records'] ?? null) || !is_array($snapshot['withheld'] ?? null)) { return impactshop_coupon_empty('unavailable', 'source_unavailable', $checked); }
@@ -589,7 +649,8 @@ function impactshop_coupon_project($binding, $config, $policy, $now = null) {
     if ($expires === false || $checked === null || impactshop_coupon_stamp($checked) > $now || $expires <= $now
         || impactshop_coupon_stamp($checked) + 7200 <= $now) { return impactshop_coupon_empty('unavailable', 'stale', $checked); }
     $key = impactshop_coupon_binding_key($binding);
-    if (!empty($snapshot['withheld'][$key])) { return impactshop_coupon_empty('unavailable', 'source_unavailable', $checked); }
+    if (!empty($snapshot['withheld'][$key]) || ($fallback && (!impactshop_coupon_list($state['blocked'] ?? null)
+        || in_array($key, $state['blocked'], true)))) { return impactshop_coupon_empty('unavailable', 'source_unavailable', $checked); }
     if (!impactshop_coupon_list($snapshot['records'][$key] ?? [])) { return impactshop_coupon_empty('unavailable', 'source_unavailable', $checked); }
     $deadline = min($now + 60, $expires, impactshop_coupon_stamp($matched['expiresAt'])); $offers = [];
     $correctVisionExpress = $provider === 'dognet'
@@ -620,9 +681,10 @@ function impactshop_coupon_project($binding, $config, $policy, $now = null) {
             'expiryKind' => $offer['expiryKind'], 'networkLabel' => $provider === 'tradetracker' ? 'TradeTracker' : ($provider === 'cj' ? 'CJ' : 'Dognet'), 'applicability' => $offer['applicability']];
     }
     usort($offers, function ($a, $b) { return strcmp($a['endsAt'] ?? '9999', $b['endsAt'] ?? '9999') ?: strcmp($a['id'], $b['id']); });
-    return ['status' => $offers ? 'available' : 'none', 'coverage' => 'complete', 'checkedAt' => $checked,
+    if ($fallback && !$offers) { return impactshop_coupon_empty('unavailable', 'source_unavailable', $checked); }
+    return ['status' => $offers ? 'available' : 'none', 'coverage' => $fallback ? 'partial' : 'complete', 'checkedAt' => $checked,
         'validUntil' => impactshop_coupon_iso($deadline), 'freshForMs' => max(0, min(60000, ($deadline - $now) * 1000)),
-        'offers' => array_slice($offers, 0, 3), 'moreAvailable' => count($offers) > 3];
+        'offers' => $full ? $offers : array_slice($offers, 0, 3), 'moreAvailable' => count($offers) > 3];
 }
 function impactshop_coupon_permission($request) {
     if (!function_exists('impactshop_sharity_affiliate_service_authorized')) { return new WP_Error('coupon_unavailable', 'Coupon service unavailable.', ['status' => 503]); }
@@ -675,6 +737,192 @@ function impactshop_coupon_rest($request) {
     $response->header('Cache-Control', 'no-store');
     return $response;
 }
+// The operator's independently verified registry is supplied by the existing policy.
+function impactshop_coupon_v2_page(array $input, array $authority, array $config, array $policy, $snapshot, int $now) {
+    $fail = static fn($status, $reason) => new WP_Error('coupon_'.$reason, 'Coupon catalog unavailable.', ['status'=>$status]);
+    $fields = array_keys($input);
+    sort($fields);
+    if ($fields !== ['authorityExpiresAt','authorityVersion','bindings','cursor','merchantKey','query','view']
+        || !is_string($input['authorityVersion']) || !preg_match('/\A[a-f0-9]{64}\z/', $input['authorityVersion'])
+        || !impactshop_coupon_list($input['bindings']) || count($input['bindings']) < 1 || count($input['bindings']) > 256
+        || !in_array($input['view'], ['offers','shops'], true)
+        || !is_string($input['query']) || strlen($input['query']) > 400 || !preg_match('/\A[^\p{C}]{0,100}\z/u', $input['query'])
+        || ($input['merchantKey'] !== null && !sharity_shopping_merchant_offers_key($input['merchantKey']))
+        || ($input['cursor'] !== null && (!is_string($input['cursor']) || !preg_match('/\A[0-9]{10}\.[a-f0-9]{64}\z/', $input['cursor'])))) {
+        return $fail(400, 'invalid_request');
+    }
+    // Signed registry timestamps may carry milliseconds. Never round expiry up.
+    $expiry = $authority['expiresAt'] ?? null;
+    $deadline = is_string($expiry) ? impactshop_coupon_stamp(preg_replace('/\.\d{3}Z$/D', 'Z', $expiry)) : false;
+    if ($deadline === false || $deadline <= $now || !is_array($authority['bindings'] ?? null)
+        || !is_array($authority['merchantBindings'] ?? null)) {
+        return $fail(503, 'authority_unavailable');
+    }
+    if ($input['authorityVersion'] !== ($authority['version'] ?? null) || $input['authorityExpiresAt'] !== $authority['expiresAt']) {
+        return $fail(409, 'restart');
+    }
+    $requested = [];
+    foreach ($input['bindings'] as $binding) {
+        if (!is_array($binding) || count($binding) !== 3 || !sharity_shopping_merchant_offers_key($binding['partnerKey'] ?? null)
+            || !in_array($binding['providerKey'] ?? null, impactshop_coupon_providers(), true)
+            || !is_string($binding['programRef'] ?? null) || !preg_match('/\A[^\x00-\x20\x7f]{1,160}\z/', $binding['programRef'])) {
+            return $fail(400, 'invalid_request');
+        }
+        $key = $binding['partnerKey'];
+        if (isset($requested[$key]) || !isset($authority['bindings'][$key]) || $authority['bindings'][$key] != $binding) {
+            return $fail(403, 'binding_denied');
+        }
+        $requested[$key] = $binding;
+    }
+    if (count($requested) !== count($authority['bindings']) || ($input['merchantKey'] !== null && !isset($requested[$input['merchantKey']]))) {
+        return $fail(403, 'binding_denied');
+    }
+    ksort($requested);
+    $deadline = min($deadline, $now + 60);
+    $coverage = 'complete';
+    $rows = [];
+    foreach ($requested as $key => $binding) {
+        if ($input['merchantKey'] !== null && $input['merchantKey'] !== $key) { continue; }
+        $result = impactshop_coupon_project($binding, $config, $policy, $now, true);
+        if (($result['coverage'] ?? null) !== 'complete') { $coverage = 'partial'; }
+        if (isset($result['validUntil'])) { $deadline = min($deadline, impactshop_coupon_stamp($result['validUntil'])); }
+        if (empty($result['offers'])) { continue; }
+        foreach ($result['offers'] as $offer) {
+            $rows[] = $offer + ['partnerKey'=>$key, 'checkedAt'=>$result['checkedAt']];
+        }
+    }
+    if (!is_array($snapshot) || !sharity_merchant_catalog_matches($snapshot)) {
+        $coverage = 'partial';
+    } else {
+        $catalog = $snapshot['catalog'];
+        $expires = impactshop_coupon_stamp($catalog['authorityExpiresAt']);
+        if ($expires === false || $expires <= $now || sharity_merchant_catalog_coverage($catalog, $now) !== 'complete') {
+            $coverage = 'partial';
+        }
+        if (($catalog['authorityVersion'] ?? null) !== $authority['version']) {
+            $coverage = 'partial';
+            $expires = false;
+        }
+        if ($expires !== false && $expires > $now) {
+            $deadline = min($deadline, $expires);
+            foreach ($catalog['sources'] as $source) {
+                $until = impactshop_coupon_stamp($source['validUntil']);
+                if ($until === false || $until <= $now || $source['status'] !== 'complete') { $coverage = 'partial'; }
+                if ($until > $now) { $deadline = min($deadline, $until); }
+            }
+            foreach ($catalog['offers'] as $offer) {
+                $key = $offer['merchantKey'];
+                if ($input['merchantKey'] !== null && $input['merchantKey'] !== $key) { continue; }
+                $binding = $authority['merchantBindings'][$offer['bindingRef']] ?? null;
+                if (!isset($requested[$key]) || !is_array($binding) || ($binding['binding'] ?? null) != $requested[$key]
+                    || ($binding['merchantName'] ?? null) !== $offer['merchantName']
+                    || !sharity_shopping_merchant_offers_source_valid($offer['sourceUrl'], $binding['host'] ?? null)
+                    || ($offer['kind'] === 'coupon' && !isset($offer['code']))
+                    || (isset($offer['code']) && (($binding['publicCode'] ?? false) !== true || preg_match('/\s/u',$offer['code'])))) {
+                    $coverage = 'partial';
+                    continue;
+                }
+                $end = $offer['endsAt'] === null ? PHP_INT_MAX : impactshop_coupon_stamp($offer['endsAt']);
+                if ($end <= $now) { continue; }
+                $checked = null;
+                foreach ($offer['sourceKeys'] as $sourceKey) {
+                    $source = $catalog['sources'][$sourceKey];
+                    $until = impactshop_coupon_stamp($source['validUntil']);
+                    if ($until <= $now) { $coverage = 'partial'; continue; }
+                    $deadline = min($deadline, $until);
+                    $checked = $checked === null ? $source['checkedAt'] : max($checked, $source['checkedAt']);
+                }
+                if ($checked === null) { continue; }
+                $deadline = min($deadline, $end);
+                $rows[] = ['id'=>'coupon_'.substr(hash('sha256', json_encode([$key,$offer['id']])),0,32), 'partnerKey'=>$key, 'kind'=>$offer['kind'], 'code'=>$offer['code'] ?? null,
+                    'benefitText'=>$offer['benefitText'], 'conditionsText'=>$offer['conditionsText'], 'startsAt'=>$offer['startsAt'],
+                    'endsAt'=>$offer['endsAt'], 'expiryKind'=>$offer['endsAt'] === null ? 'ongoing' : 'dated',
+                    'networkLabel'=>['dognet'=>'Dognet','cj'=>'CJ','admitad'=>'Admitad','tradetracker'=>'TradeTracker'][$requested[$key]['providerKey']], 'applicability'=>'conditions_apply', 'checkedAt'=>$checked];
+            }
+        }
+    }
+    $query = trim($input['query']);
+    if ($query !== '' && !function_exists('mb_stripos')) { return $fail(503, 'search_unavailable'); }
+    usort($rows, static fn($a,$b) => strcmp($a['partnerKey'],$b['partnerKey'])
+        ?: strcmp($a['endsAt'] ?? '9999',$b['endsAt'] ?? '9999') ?: strcmp($a['id'],$b['id']));
+    $seen = [];
+    $items = [];
+    foreach ($rows as $offer) {
+        $key = $offer['partnerKey'];
+        if (!sharity_shopping_merchant_offers_text($offer['benefitText'],160)
+            || ($offer['conditionsText'] !== '' && !sharity_shopping_merchant_offers_text($offer['conditionsText'],1000))
+            || ($offer['code'] !== null && (!sharity_shopping_merchant_offers_text($offer['code'],128) || preg_match('/\s/u',$offer['code'])))) {
+            $coverage = 'partial';
+            continue;
+        }
+        $dedup = $offer['code'] !== null ? [$key,'code',$offer['code']] : [$key,'id',$offer['id']];
+        $identity = json_encode($dedup);
+        if (isset($seen[$identity])) { continue; }
+        $seen[$identity] = true;
+        if ($query !== '' && mb_stripos(implode(' ', [$key,$offer['benefitText'],$offer['conditionsText'],$offer['code']]),
+            $query, 0, 'UTF-8') === false) { continue; }
+        if ($input['view'] === 'offers') { $items[] = $offer; continue; }
+        $items[$key] ??= ['partnerKey'=>$key, 'offers'=>[], 'moreAvailable'=>false];
+        if (count($items[$key]['offers']) < 3) { $items[$key]['offers'][] = $offer; }
+        else { $items[$key]['moreAvailable'] = true; }
+    }
+    $items = array_values($items);
+    $version = impactshop_coupon_fingerprint([$authority,$config,$policy,is_array($snapshot) ? ($snapshot['catalog']['sourceVersion'] ?? null) : null,
+        $requested,$input['view'],$query,$input['merchantKey'],$coverage,$rows]);
+    $offset = 0;
+    $cursor = $input['cursor'];
+    if ($cursor !== null) {
+        [$expires] = explode('.', $cursor);
+        if ((int)$expires <= $now || (int)$expires > $deadline) { return $fail(409, 'restart'); }
+        $deadline = (int)$expires;
+        foreach ($items as $index => $item) {
+            if (hash_equals(impactshop_coupon_v2_cursor($version, $deadline, $item), $cursor)) {
+                $offset = $index + 1;
+                break;
+            }
+        }
+        if ($offset === 0 || $offset >= count($items)) { return $fail(409, 'restart'); }
+    }
+    $page = array_slice($items, $offset, 10);
+    $next = $offset + count($page) < count($items) ? impactshop_coupon_v2_cursor($version, $deadline, end($page)) : null;
+    $result = ['schemaVersion'=>2,'version'=>$version,'coverage'=>$coverage,'validUntil'=>impactshop_coupon_iso($deadline),
+        'freshForMs'=>($deadline-$now)*1000,'items'=>$page,'nextCursor'=>$next];
+    if ($coverage === 'complete') { $result['total'] = count($items); }
+    $json = json_encode($result);
+    if (!is_string($json) || strlen($json) > 65536) { return $fail(503, 'response_too_large'); }
+    $response = new WP_REST_Response($result, 200);
+    $response->header('Cache-Control', 'private, no-store');
+    return $response;
+}
+
+function impactshop_coupon_v2_cursor($version, $deadline, $item) {
+    $id = $item['id'] ?? $item['partnerKey'];
+    return $deadline.'.'.hash_hmac('sha256', json_encode([$version,$deadline,$item['partnerKey'],$id]), AUTH_SALT);
+}
+
+function impactshop_coupon_v2_rest($request) {
+    $permission = impactshop_coupon_permission($request);
+    if (is_wp_error($permission)) { return $permission; }
+    $body = $request->get_body();
+    $input = strlen($body) <= 65536 ? json_decode($body, true, 8) : null;
+    if (!is_array($input) || !$request->is_json_content_type() || !empty(array_diff_key($request->get_query_params(), ['rest_route'=>1]))) {
+        return new WP_Error('coupon_invalid_request', 'Invalid request.', ['status'=>400]);
+    }
+    preg_match_all('~"(?:[^"\\\\]|\\\\.)*"\s*:~s', $body, $keys);
+    if (!impactshop_coupon_list($input['bindings'] ?? null) || count($keys[0]) !== 7 + 3 * count($input['bindings'])) {
+        return new WP_Error('coupon_invalid_request', 'Invalid request.', ['status'=>400]);
+    }
+    $now = impactshop_coupon_now();
+    $config = impactshop_coupon_config();
+    $policy = impactshop_coupon_validate_policy(get_option('impactshop_coupon_policy_v1', null), $now);
+    if (is_wp_error($config) || is_wp_error($policy) || !is_array($policy['catalogAuthority'] ?? null)
+        || !function_exists('sharity_merchant_catalog_matches') || !defined('AUTH_SALT') || !is_string(AUTH_SALT) || strlen(AUTH_SALT) < 32) {
+        return new WP_Error('coupon_unavailable', 'Coupon service unavailable.', ['status'=>503]);
+    }
+    return impactshop_coupon_v2_page($input, $policy['catalogAuthority'], $config, $policy,
+        get_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION, null), $now);
+}
+
 function impactshop_coupon_set_enabled($provider, $enabled) {
     if (!in_array($provider, impactshop_coupon_providers(), true)) { return impactshop_coupon_error('invalid_provider'); }
     $config = impactshop_coupon_config();
@@ -727,6 +975,10 @@ function impactshop_coupon_status() {
     return ['schemaVersion' => 1, 'configValid' => !is_wp_error($config), 'providers' => $providers, 'hourlyScheduled' => (bool) wp_next_scheduled('impactshop_coupon_refresh_v1')];
 }
 add_action('rest_api_init', function () {
+    if (defined('SHARITY_COUPON_V2_ENABLED') && SHARITY_COUPON_V2_ENABLED === true) {
+        register_rest_route('sharity/v2', '/shopping/coupon-offers', ['methods'=>'POST', 'callback'=>'impactshop_coupon_v2_rest',
+            'permission_callback'=>'impactshop_coupon_permission']);
+    }
     register_rest_route('sharity/v1', '/shopping/coupon-offers', ['methods' => 'GET', 'callback' => 'impactshop_coupon_rest', 'permission_callback' => 'impactshop_coupon_permission']);
 });
 add_action('impactshop_coupon_refresh_v1', function () {

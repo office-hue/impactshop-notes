@@ -87,7 +87,7 @@ foreach (['<!DOCTYPE cj-api>', '<!DOCTYPE cj-api [<!ENTITY x "x">]>', '<!DOCTYPE
 }
 reject_xml('<?xml version="1.0" encoding="ISO-8859-1"?>' . xml_page());
 reject_xml(str_repeat('x', 1048577), 'coupon_limits');
-foreach ([401=>'coupon_auth',403=>'coupon_auth',429=>'coupon_rate_limit',500=>'coupon_transport'] as $status=>$reason) {
+foreach ([401=>'coupon_auth',403=>'coupon_auth',429=>'coupon_rate_limit',500=>'coupon_transport',502=>'coupon_temporary',503=>'coupon_temporary',504=>'coupon_temporary'] as $status=>$reason) {
     $GLOBALS['requests']=[]; $GLOBALS['responses']=[['response'=>['code'=>$status],'body'=>'Not Authenticated: fixture-only']];
     try { ImpactShop_CJ::read_coupon_page('coupon',1,4); throw new LogicException('HTTP error accepted'); }
     catch (RuntimeException $e) { ck($e->getMessage() === $reason && strpos($e->getMessage(),'fixture-only')===false,'HTTP secret redaction'); }

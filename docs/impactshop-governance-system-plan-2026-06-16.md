@@ -1,3 +1,7 @@
+## 2026-12-27 — Impact Shop, v2 kuponkatalógus
+
+A három védett kuponolvasó lenyomata a helyi jelöltet követi. A v2 olvasás zárt. [Kiadási és visszaállítási feltételek](protected-change-records/2026-11-17-shopping-coupons.md).
+
 ## 2026-12-22 — A #362-es Bástya-leltár checksumja
 
 A meglévő Bástya a konfigurációt és annak companion fájlját is ellenőrzi. A #362 elfogadott leltárához a három tárolt digest egymással egyező állapotba kerül. A védett leltár és az ellenőrzési szabály megmarad. [Kiadási nyugta és visszaállítás](protected-change-records/2026-12-22-ngo-guide-guard-config-checksum.md).

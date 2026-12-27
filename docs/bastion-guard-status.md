@@ -1,3 +1,7 @@
+## 2026-12-27 — Impact Shop, v2 kuponkatalógus
+
+A három védett kuponolvasó lenyomata a helyi jelöltet követi. A v2 olvasás zárt. [Kiadási és visszaállítási feltételek](protected-change-records/2026-11-17-shopping-coupons.md).
+
 ## 2026-12-27 — Civil Admin #2524 zárt beszámolócsomag
 
 A #2524 egyfájlos zárt kiadás a #378 profil elődjét őrzi. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-27-civil-report-closed.md).

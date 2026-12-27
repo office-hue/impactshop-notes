@@ -1067,8 +1067,12 @@ GQL;
             'headers' => ['Authorization' => $auth, 'Accept' => 'application/xml'],
             'timeout' => $timeout, 'sslverify' => true, 'redirection' => 0, 'limit_response_size' => 1048577,
         ]);
-        if (is_wp_error($response)) { throw new RuntimeException('coupon_transport'); }
+        if (is_wp_error($response)) {
+            $temporary = function_exists('impactshop_coupon_timeout') && impactshop_coupon_timeout($response);
+            throw new RuntimeException($temporary ? 'coupon_temporary' : 'coupon_transport');
+        }
         $http = wp_remote_retrieve_response_code($response);
+        if (in_array($http, [502, 503, 504], true)) { throw new RuntimeException('coupon_temporary'); }
         if ($http === 401 || $http === 403) { throw new RuntimeException('coupon_auth'); }
         if ($http === 429) { throw new RuntimeException('coupon_rate_limit'); }
         if ($http !== 200) { throw new RuntimeException('coupon_transport'); }

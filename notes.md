@@ -1,3 +1,9 @@
+## 2026-12-27 — Impact Shop, v2 kuponkatalógus
+
+A WordPress új olvasója alapállapotban zárt. A v1 GET továbbra is az eddigi hármas kiemelést adja. Az új szerveroldali POST csak hitelesített kérésre, az engedett partnerlista és a WP saját szabályai szerint olvas gyorsítótárból. A hálózati átmeneti hiba után csak az ellenőrzött, azonos szabályú előd használható az eredeti határig. A lejárt, visszavont vagy bizonytalan tétel kiesik. Hiányos körben nincs pontos összesítés.
+
+A helyi próba 342 ajánlatot adott vissza 35 oldalon, a Web azonosítóhalmaza egyezett. A visszavonás után 341 maradt. Az eredeti éles előd négy kereskedői akció és egy Vision Express kupon. Az éles v2 partnerjegyzék, privát átadás, független jóváhagyás és szűkített operátori kötés igazolása függő.
+
 ## 2026-12-27 — Civil Admin #2524 zárt beszámolócsomag
 
 A privát szöveges beszámoló és a kétforrásos támogatási olvasó izolált próbái elkészültek. Az éles profil megmarad, a riport, az összeg és a küldés zárt.
