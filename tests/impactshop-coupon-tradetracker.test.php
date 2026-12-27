@@ -121,7 +121,7 @@ foreach (['requests'=>21,'totalResponseBytes'=>1048577] as $field=>$value) {tt_r
 tt_reset();$GLOBALS['tt_page_responder']=function($p){if($p['resource']==='voucher'){$p['totalResponseBytes']=1048576;}return$p;};$c=new ImpactShop_TradeTracker();tt_expect_error(tt_read($c),'limits');eq(count($c->reads),1,'exhausted byte budget stops next HTTP');
 tt_reset();$GLOBALS['tt_page_responder']=function($p){$GLOBALS['coupon_clock']=60;return$p;};tt_expect_error(tt_read(),'limits');
 tt_reset();$c=new ImpactShop_TradeTracker();tt_expect_error(tt_read($c,null,null,NAN),'limits');eq($c->qualifications,[],'invalid deadline no I/O');
-foreach (['tt_auth'=>'auth','tt_rate_limit'=>'rate_limit','tt_scope'=>'scope_mismatch','tt_schema'=>'schema_invalid','tt_limits'=>'limits','private fixture-secret'=>'transport'] as $message=>$code) {
+foreach (['tt_auth'=>'auth','tt_rate_limit'=>'rate_limit','tt_temporary'=>'temporary','tt_scope'=>'scope_mismatch','tt_schema'=>'schema_invalid','tt_limits'=>'limits','private fixture-secret'=>'transport'] as $message=>$code) {
     tt_reset();$GLOBALS['tt_page_responder']=function()use($message){throw new RuntimeException($message);};tt_expect_error(tt_read(),$code);
 }
 // Exact resource boundaries and no hidden writer in the direct adapter.

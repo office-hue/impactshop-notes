@@ -133,7 +133,7 @@ foreach ([['bad', 'fixture-only'], [0, 'fixture-only'], [1.5, 'fixture-only'], [
     catch (RuntimeException $e) { ck($e->getMessage() === 'tt_input' && count($requests) === 0, 'constructor0network'); }
 }
 foreach ([['banner', '700001', 0, 100], ['voucher', '0', 0, 100], ['voucher', '700001', -1, 100], ['voucher', '700001', 0, 0], ['voucher', '700001', 0, 101], ['voucher', '700001', 0.5, 10]] as $args) { reject([], 'tt_input', 0, $args); }
-foreach ([401 => 'tt_auth', 403 => 'tt_auth', 429 => 'tt_rate_limit', 302 => 'tt_transport', 503 => 'tt_transport'] as $status => $error) { reject([http('fixture-only echoed', [], $status)], $error, 1); }
+foreach ([401 => 'tt_auth', 403 => 'tt_auth', 429 => 'tt_rate_limit', 302 => 'tt_transport', 502 => 'tt_temporary', 503 => 'tt_temporary', 504 => 'tt_temporary'] as $status => $error) { reject([http('fixture-only echoed', [], $status)], $error, 1); }
 reject([new WP_Error()], 'tt_transport', 1);
 reject([http(envelope('authenticate'))], 'tt_auth', 1);
 foreach (['', '<bad/>', str_replace('2003/05', '2001/05', envelope('authenticate')), str_replace('affiliate', 'foreign', envelope('authenticate')),

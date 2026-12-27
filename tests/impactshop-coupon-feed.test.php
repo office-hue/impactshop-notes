@@ -28,7 +28,9 @@ class WP_REST_Response {
 class CouponRequest {
     private $params;
     function __construct($params) { $this->params = $params; }
-    function get_query_params() { return $this->params; }
+    function get_query_params() { return isset($this->params['authorityVersion']) ? [] : $this->params; }
+    function get_body() { return json_encode($this->params); }
+    function is_json_content_type() { return true; }
     function get_header($name) { return $GLOBALS['coupon_authorized'] ? 'Bearer test-service-auth' : ''; }
 }
 function is_wp_error($v) { return $v instanceof WP_Error; }
@@ -317,6 +319,72 @@ foreach (['transport', 'oversize', 'partial', 'deadline', 'badmeta'] as $failure
     eq(count($GLOBALS['coupon_http']), 1, $failure . ' no retry');
     check(strpos(json_encode(impactshop_coupon_status()), 'TOKEN') === false, 'diagnostics redact external error');
 }
+// A transient second page can only retain a previously committed snapshot.
+reset_fixture();
+impactshop_coupon_refresh('dognet');
+$prior = project();
+$priorSnapshot = get_option('impactshop_coupon_snapshot_v1_dognet');
+$GLOBALS['coupon_time'] += 3600;
+$GLOBALS['coupon_http'] = [];
+$firstPage = array_map('row', range(1, 100));
+$GLOBALS['coupon_responder'] = function ($url, $args, $call) use ($firstPage) {
+    if ($call === 1) {
+        eq(project()['coverage'], 'partial', 'refresh only shows the last accepted snapshot');
+        return response($firstPage, 1, 2, 101);
+    }
+    return ['response' => ['code' => 503]];
+};
+eq(impactshop_coupon_refresh('dognet')->get_error_code(), 'coupon_temporary', 'second page 503 classified');
+eq(count($GLOBALS['coupon_http']), 2, 'no additional retry');
+eq(get_option('impactshop_coupon_snapshot_v1_dognet'), $priorSnapshot, 'failed attempt never writes a new snapshot');
+eq(project()['offers'], $prior['offers'], 'no incomplete candidate escapes');
+eq(project()['checkedAt'], $prior['checkedAt'], 'old check time preserved');
+eq(project()['coverage'], 'partial', 'transient failure has partial coverage');
+$GLOBALS['coupon_time'] += 3599;
+eq(project()['freshForMs'], 1000, 'old deadline caps fresh time');
+$GLOBALS['coupon_time']++;
+eq(project()['status'], 'unavailable', 'old deadline is exclusive');
+reset_fixture();
+impactshop_coupon_refresh('dognet');
+$GLOBALS['coupon_http'] = [];
+$firstPage[0]['detailed_description'] = 'https://private.invalid/withheld';
+$GLOBALS['coupon_responder'] = fn($url, $args, $call) =>
+    $call === 1 ? response($firstPage, 1, 2, 101) : ['response' => ['code' => 503]];
+impactshop_coupon_refresh('dognet');
+eq(project()['status'], 'unavailable', 'withheld binding cannot escape a partial scan');
+$GLOBALS['coupon_responder'] = fn() => ['response' => ['code' => 504]];
+impactshop_coupon_refresh('dognet');
+eq(project()['status'], 'unavailable', 'withholding survives another transient failure');
+$GLOBALS['coupon_responder'] = fn() => response([row()]);
+impactshop_coupon_refresh('dognet');
+eq(project()['coverage'], 'complete', 'a new complete scan replaces the broken attempt');
+foreach ([401, 403, 429, 500] as $status) {
+    reset_fixture();
+    impactshop_coupon_refresh('dognet');
+    $GLOBALS['coupon_responder'] = fn() => ['response' => ['code' => $status]];
+    impactshop_coupon_refresh('dognet');
+    eq(project()['status'], 'unavailable', 'unqualified error hides prior state');
+    $GLOBALS['coupon_responder'] = fn() => ['response' => ['code' => 504]];
+    impactshop_coupon_refresh('dognet');
+    eq(project()['status'], 'unavailable', 'later timeout cannot revive revoked state');
+}
+reset_fixture();
+impactshop_coupon_refresh('dognet');
+$GLOBALS['coupon_responder'] = fn() => new WP_Error('http_request_timeout');
+impactshop_coupon_refresh('dognet');
+eq(project()['coverage'], 'partial', 'explicit timeout preserves coverage gap');
+$changed = get_option('impactshop_coupon_snapshot_v1_dognet');
+$changed['validUntil'] = impactshop_coupon_iso(impactshop_coupon_now()+9000);
+update_option('impactshop_coupon_snapshot_v1_dognet', $changed, false);
+eq(project()['status'], 'unavailable', 'changed snapshot cannot be reused');
+reset_fixture();
+impactshop_coupon_refresh('dognet');
+$GLOBALS['coupon_responder'] = fn() => response([]);
+impactshop_coupon_refresh('dognet');
+$GLOBALS['coupon_responder'] = fn() => ['response' => ['code' => 502]];
+impactshop_coupon_refresh('dognet');
+eq(project()['offers'], [], 'empty replacement prevents revival');
+eq(project()['coverage'], 'partial', 'no confirmed empty during outage');
 reset_fixture();
 $GLOBALS['coupon_token'] = false;
 check(is_wp_error(impactshop_coupon_refresh('dognet')), 'no cached token fails');
@@ -541,4 +609,63 @@ eq(get_option('impactshop_coupon_refresh_state_v1_cj')['status'],'complete','exi
 eq(project()['status'],'available','Dognet stays available after combined cron');
 check(!is_wp_error(impactshop_coupon_set_enabled('cj',false)),'CJ disable existing CLI operation');
 eq(cj_project()['status'],'not_checked','disabled CJ not_checked');
+// An independently supplied registry and cache-only request, with no provider call.
+require_once __DIR__.'/../wp-content/mu-plugins/sharity-shopping-merchant-offers.php';
+define('AUTH_SALT',str_repeat('fixture-only-',4));
+reset_fixture([]);
+$now = impactshop_coupon_now();
+$registry = ['version'=>str_repeat('a',64),'expiresAt'=>impactshop_coupon_iso($now+300),
+    'bindings'=>['fixture-shop'=>binding()],'merchantBindings'=>['demo'=>[
+        'binding'=>binding(),'merchantName'=>'Fixture','host'=>'fixture.example','publicCode'=>true]]];
+$policy = policy();
+$policy['catalogAuthority'] = $registry;
+update_option('impactshop_coupon_policy_v1',$policy,false);
+eq(impactshop_coupon_refresh('dognet')['status'],'complete','empty network cache');
+$source = ['status'=>'complete','checkedAt'=>impactshop_coupon_iso($now),'validUntil'=>impactshop_coupon_iso($now+120)];
+$catalog = ['schemaVersion'=>2,'periodEnd'=>impactshop_coupon_iso($now),'sourceVersion'=>str_repeat('b',64),
+    'coverage'=>'complete','authorityVersion'=>$registry['version'],'authorityExpiresAt'=>$registry['expiresAt'],'sources'=>['demo'=>$source],'offers'=>[]];
+for ($n=0;$n<11;$n++) {
+    $catalog['offers'][] = ['id'=>'offer-'.$n,'merchantKey'=>'fixture-shop','merchantName'=>'Fixture','kind'=>'sale',
+        'benefitText'=>'Save '.$n,'conditionsText'=>'All visitors','startsAt'=>impactshop_coupon_iso($now-100),
+        'endsAt'=>impactshop_coupon_iso($now+100+$n),'sourceKeys'=>['demo'],'sourceUrl'=>'https://fixture.example/offer',
+        'bindingRef'=>'demo'];
+}
+$legacy = ['schemaVersion'=>1,'complete'=>false];
+$catalog['legacyDigest'] = hash('sha256',serialize([$legacy,$catalog]));
+update_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION,$legacy+['catalog'=>$catalog],false);
+$input = ['authorityVersion'=>$registry['version'],'authorityExpiresAt'=>$registry['expiresAt'],
+    'bindings'=>[binding()],'query'=>'','merchantKey'=>null,'view'=>'offers','cursor'=>null];
+$read = static fn($request) => impactshop_coupon_v2_rest(new CouponRequest($request));
+$httpCount = count($GLOBALS['coupon_http']);
+$GLOBALS['coupon_authorized'] = false;
+eq($read($input)->get_error_data()['status'],401,'v2 requires service identity');
+$GLOBALS['coupon_authorized'] = true;
+eq($read(array_replace($input,['bindings'=>[binding('foreign')]]))->get_error_data()['status'],403,'v2 excludes foreign binding');
+eq($read($input+['url'=>'https://example.invalid'])->get_error_data()['status'],400,'no client-supplied target');
+$first = $read($input);
+eq($first->headers['Cache-Control'],'private, no-store','v2 private');
+eq(count($first->data['items']),10,'first page');
+eq($first->data['total'],11,'exact total');
+$subsecond = array_replace($registry,['expiresAt'=>str_replace('Z','.596Z',$registry['expiresAt'])]);
+$subInput = array_replace($input,['authorityExpiresAt'=>$subsecond['expiresAt']]);
+eq(impactshop_coupon_v2_page($subInput,$subsecond,impactshop_coupon_config(),$policy,$legacy+['catalog'=>$catalog],$now)->data['total'],11,'signed milliseconds');
+$changed = array_replace($registry,['version'=>str_repeat('c',64)]);
+$changedInput = array_replace($input,['authorityVersion'=>$changed['version']]);
+$oldCatalog = impactshop_coupon_v2_page($changedInput,$changed,impactshop_coupon_config(),$policy,$legacy+['catalog'=>$catalog],$now);
+eq($oldCatalog->data['items'],[],'different authority cannot use merchant snapshot');
+eq($oldCatalog->data['coverage'],'partial','missing current authority does not prove zero');
+check(!str_contains(json_encode($first->data),'fixture.example'),'no raw URL');
+$next = array_replace($input,['cursor'=>$first->data['nextCursor']]);
+$second = $read($next)->data;
+eq(count($second['items']),1,'last page');
+eq($second['nextCursor'],null,'no repeated continuation');
+eq($read(array_replace($next,['query'=>'save']))->get_error_data()['status'],409,'changed filter');
+$found = $read(array_replace($input,['query'=>'Save 10']))->data;
+eq($found['total'],1,'search before pagination');
+$shops = $read(array_replace($input,['view'=>'shops']))->data;
+eq(count($shops['items'][0]['offers']),3,'three highlights');
+eq($shops['items'][0]['moreAvailable'],true,'fourth item available');
+$GLOBALS['coupon_time'] += 60;
+eq($read($next)->get_error_data()['status'],409,'deadline');
+eq(count($GLOBALS['coupon_http']),$httpCount,'no provider reads');
 echo "PASS $assertions assertions (offline; no DB/network)\n";

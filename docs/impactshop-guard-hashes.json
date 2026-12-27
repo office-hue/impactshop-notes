@@ -216,7 +216,7 @@
     "wp-content/mu-plugins/impactshop-offerwall-survey-data/question_mapping.csv": "8315421f2473d16921c89e6801737955a7ad8ab88049d3b816fa4547fd585ae6",
     "wp-content/mu-plugins/impactshop-offerwall-survey-data/segment_taxonomy.csv": "e820a53daaf98e63cdbd3b49d2013b980c498dd7a58459b37fb1f133f4d590f6",
     "wp-content/mu-plugins/impactshop-click-tracking.php": "665c0b733262c0e728434fc6ee41f628276c9603b3ca1341118d2dfad5ca2594",
-    "wp-content/mu-plugins/impactshop-cj.php": "9943cf83d1220f1bbe528e75fc801cc6871dfd547e82c5cd119529a96a748b0d",
+    "wp-content/mu-plugins/impactshop-cj.php": "cb8c52933bbc45bb06b8f95d23fc4046a6c506417733b5a640f71915870de310",
     "wp-content/mu-plugins/impactshop-auto-banner.php": "1032a0d3846fbee8b91d15f54dd4db6b938b5d50708f8fb190a3ee1bc7fd2a60",
     "wp-content/mu-plugins/impactshop-auto-banner-sync.php": "95a197f439544b273232327fcf28d84b8a481bce619409cb51203dade4d7cb7a",
     "wp-content/mu-plugins/impactshop-adsense-head.php": "dd626269495a0f9e98ac6a99fe973162d40eada58d4905029be3ad63163b4b34",
@@ -390,9 +390,9 @@
     "wp-content/mu-plugins/sharity-reward-observation.php": "cbdf032529d955a144fc2032158c6dec0250f1ec04efd3459f2165a013a34b3f",
     "wp-content/mu-plugins/impactshop-admitad.php": "63f7da1cf6d2d4c5143b23e7138dc191cbafda0cb34e5707983dbd97a96be5c6",
     "docs/impactshop-protected-files.json": "4e636720c7c3ac225053fbec663ff54d91f72dba635a71878eb8a79523567c52",
-    "wp-content/mu-plugins/impactshop-coupon-feed.php": "b5f9a354423fe7efac1aee2c72d9512be40de06495a75500b95f1e4b56ce497b",
+    "wp-content/mu-plugins/impactshop-coupon-feed.php": "54fa56cf2601130fe9a27bb17667d2e3f08995bc7dffcfd0322f9abbaa65f0b9",
     "wp-content/mu-plugins/impactshop-partner-finance.php": "1323267a561a60e66bc80959e22a54b0674836f90ff2c01844013d9b94a354c5",
-    "wp-content/mu-plugins/impactshop-tradetracker.php": "df40a0b0b390abd98752226579baf05e11acd71a5a7d6cc7680006180098e11b"
+    "wp-content/mu-plugins/impactshop-tradetracker.php": "f27a5d263b3fbe3d74511c9c9be800935c644c82a484bd1d7fa01f59a0908856"
   },
   "generated_at": "2026-11-17T22:06:30.345174+00:00"
 }
