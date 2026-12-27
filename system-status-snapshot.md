@@ -1,3 +1,7 @@
+## 2026-12-27 — Civil Admin privát profilpiszkozat
+
+A WP forrásjelölt és az izolált kétfiókos MySQL-próba kész. A Web összehangolása, a zárt telepítés, a séma és az éles elfogadás függő.
+
 ## 2026-12-26 — Civil Admin kétfiókos kérelmezés
 
 A helyi képviseleti és csomagpróba sikeres. A kétfiókos adatbázispróba, a közös Web-ellenőrzés és a tényleges tulajdonosi igazolás függő. A képviseleti kapcsoló az éles előképben zárt.

@@ -1,3 +1,7 @@
+## 2026-12-27 — Civil Admin privát profilpiszkozat
+
+A két aktív képviselethez a saját, verziózott piszkozat olvasása és mentése készül. A publikus profil és a közzététel külön marad.
+
 ## 2026-12-26 — Civil Admin kétfiókos kérelmezés
 
 A két szervezethez külön igazolt Sharity-fiók tartozik. A saját olvasás előzi meg a kérelmezést. A korábbi számlista zárva marad. A változás a képviseleti útvonalra és az összeállított MU-csomagra korlátozódik.

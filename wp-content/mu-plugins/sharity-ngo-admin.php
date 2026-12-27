@@ -1620,12 +1620,45 @@ function sharity_ngo_admin_profile_fields($fields): ?array
     ];
 }
 
-/** @return array{int, string}|WP_REST_Response Verified staging NGO and authenticated owner subject. */
+function sharity_ngo_admin_profile_production_target(): bool
+{
+    global $wpdb;
+    return defined('DB_NAME') && DB_NAME === 'sharityh_wp1' && $wpdb->prefix === 'wp_'
+        && wp_get_environment_type() === 'production'
+        && rtrim((string) get_option('siteurl'), '/') === 'https://app.sharity.hu'
+        && rtrim((string) get_option('home'), '/') === 'https://app.sharity.hu';
+}
+
+function sharity_ngo_admin_profile_pilot(): ?array
+{
+    if (get_option('sharity_ngo_admin_profile_pilot') !== '1' || !sharity_ngo_admin_profile_production_target()) {
+        return null;
+    }
+    $pilot = sharity_ngo_admin_pilot_mode(get_option('sharity_ngo_admin_representation_enabled'));
+    return ($pilot['phase'] ?? null) === 'request' ? $pilot['pairs'] : null;
+}
+
+/** @return array{int, string, 2?: array}|WP_REST_Response */
 function sharity_ngo_admin_profile_scope(WP_REST_Request $request)
 {
     $config = function_exists('sharity_ngo_preview_config') ? sharity_ngo_preview_config() : null;
     if ($config === null) {
-        return sharity_ngo_admin_error('profile_unavailable', 404);
+        $pairs = sharity_ngo_admin_profile_pilot();
+        if ($pairs === null) {
+            return sharity_ngo_admin_error('profile_unavailable', 404);
+        }
+        $session = sharity_ngo_admin_owner_session($request);
+        if ($session instanceof WP_REST_Response) {
+            return $session;
+        }
+        $ngoId = sharity_ngo_admin_positive_id($request->get_url_params()['ngo_id'] ?? null);
+        if ($ngoId === null) {
+            return sharity_ngo_admin_error('invalid_ngo', 400);
+        }
+        if (!isset($pairs[$ngoId]) || !hash_equals($pairs[$ngoId], $session['subject_ref'])) {
+            return sharity_ngo_admin_error('profile_unavailable', 404);
+        }
+        return [$ngoId, $session['subject_ref'], $session];
     }
     $subject = sharity_ngo_admin_subject($request);
     if ($subject instanceof WP_REST_Response) {
@@ -1664,6 +1697,7 @@ function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Resp
         return $scope;
     }
     [$ngoId, $subject] = $scope;
+    $session = $scope[2] ?? null;
     $writing = $request->get_method() === 'POST';
     if ($writing) {
         $input = strlen($request->get_body()) <= 16000 ? $request->get_json_params() : null;
@@ -1694,6 +1728,21 @@ function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Resp
                 return sharity_ngo_admin_error('profile_unavailable', 503);
             }
             $inTransaction = true;
+            if ($session !== null) {
+                if (!is_string($session['pseudo_id'] ?? null)
+                    || !is_callable(['ImpactShop_Sharity_Web_Session', 'owner_grant_active'])) {
+                    return sharity_ngo_admin_error('profile_unavailable', 503);
+                }
+                $active = ImpactShop_Sharity_Web_Session::owner_grant_active(
+                    $session['owner_grant_hash'], $session['pseudo_id'], true
+                );
+                if ($active === null || $db !== $wpdb->dbh) {
+                    return sharity_ngo_admin_error('profile_unavailable', 503);
+                }
+                if (!$active) {
+                    return sharity_ngo_admin_error('representation_required', 403);
+                }
+            }
         }
 
         // A locking read shares the same representation row as revoke and serializes
@@ -1760,7 +1809,8 @@ function sharity_ngo_admin_profile_route(WP_REST_Request $request): WP_REST_Resp
 }
 
 add_action('rest_api_init', static function (): void {
-    if (function_exists('sharity_ngo_preview_config') && sharity_ngo_preview_config() !== null) {
+    if ((function_exists('sharity_ngo_preview_config') && sharity_ngo_preview_config() !== null)
+        || sharity_ngo_admin_profile_pilot() !== null) {
         register_rest_route('sharity/v1', '/ngo-admin/profile/(?P<ngo_id>[1-9][0-9]*)', [
             'methods' => ['GET', 'POST'],
             'callback' => 'sharity_ngo_admin_profile_route',
@@ -1768,6 +1818,30 @@ add_action('rest_api_init', static function (): void {
         ]);
     }
 });
+
+function sharity_ngo_admin_profile_schema(): bool
+{
+    global $wpdb;
+    $table = $wpdb->prefix . SHARITY_NGO_ADMIN_PROFILE_TABLE;
+    $created = $wpdb->query("CREATE TABLE IF NOT EXISTS {$table} (
+        ngo_id bigint unsigned NOT NULL PRIMARY KEY,
+        version bigint unsigned NOT NULL,
+        payload text NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $engine = $wpdb->get_var($wpdb->prepare(
+        'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table
+    ));
+    $columns = $wpdb->get_results("SHOW COLUMNS FROM {$table}", ARRAY_A);
+    $signature = array_map(static function (array $column): array {
+        return [$column['Field'], preg_replace('/^bigint\(\d+\)/', 'bigint', $column['Type']), $column['Null'], $column['Key']];
+    }, $columns ?? []);
+    if ($created === false || $engine !== 'InnoDB' || $wpdb->last_error !== '' || $signature !== [
+        ['ngo_id', 'bigint unsigned', 'NO', 'PRI'], ['version', 'bigint unsigned', 'NO', ''], ['payload', 'text', 'NO', ''],
+    ]) {
+        return false;
+    }
+    return true;
+}
 
 if (defined('WP_CLI') && WP_CLI) {
     WP_CLI::add_command('sharity ngo-admin profile-schema', static function (array $args, array $options): void {
@@ -1778,26 +1852,38 @@ if (defined('WP_CLI') && WP_CLI) {
             WP_CLI::error('A profil sémája csak a dedikált stagingen és --apply kapcsolóval hozható létre.');
             return;
         }
-        $table = $wpdb->prefix . SHARITY_NGO_ADMIN_PROFILE_TABLE;
-        $created = $wpdb->query("CREATE TABLE IF NOT EXISTS {$table} (
-            ngo_id bigint unsigned NOT NULL PRIMARY KEY,
-            version bigint unsigned NOT NULL,
-            payload text NOT NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-        $engine = $wpdb->get_var($wpdb->prepare(
-            'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s', $table
-        ));
-        $columns = $wpdb->get_results("SHOW COLUMNS FROM {$table}", ARRAY_A);
-        $signature = array_map(static function (array $column): array {
-            return [$column['Field'], preg_replace('/^bigint\(\d+\)/', 'bigint', $column['Type']), $column['Null'], $column['Key']];
-        }, $columns ?? []);
-        if ($created === false || $engine !== 'InnoDB' || $wpdb->last_error !== '' || $signature !== [
-            ['ngo_id', 'bigint unsigned', 'NO', 'PRI'], ['version', 'bigint unsigned', 'NO', ''], ['payload', 'text', 'NO', ''],
-        ]) {
+        if (!sharity_ngo_admin_profile_schema()) {
             WP_CLI::error('A staging profil séma nem ellenőrizhető.');
             return;
         }
         WP_CLI::success('A staging profil séma ellenőrizve.');
+    }, ['synopsis' => '[--apply]']);
+
+    WP_CLI::add_command('sharity ngo-admin profile-pilot-schema', static function (array $args, array $options): void {
+        if ($args !== [] || !isset($options['apply']) || get_current_user_id() < 1
+            || !current_user_can('manage_options') || !sharity_ngo_admin_profile_production_target()
+            || get_option('sharity_ngo_admin_profile_pilot', null) !== null
+            || get_option('sharity_ngo_admin_preview_auth', null) !== null
+            || get_option('sharity_ngo_admin_profile_publication_enabled') === '1') {
+            WP_CLI::error('A privát profilséma csak a zárt éles piloton, jogosult operátorral készíthető elő.');
+            return;
+        }
+        $pilot = sharity_ngo_admin_pilot_mode(get_option('sharity_ngo_admin_representation_enabled'));
+        if (($pilot['phase'] ?? null) !== 'request') {
+            WP_CLI::error('A két képviseleti kötés hiányzik.');
+            return;
+        }
+        foreach ($pilot['pairs'] as $ngoId => $subject) {
+            if ((sharity_ngo_admin_store_open($ngoId, $subject)['state'] ?? null) !== 'active') {
+                WP_CLI::error('Mindkét képviseletnek aktívnak kell lennie.');
+                return;
+            }
+        }
+        if (!sharity_ngo_admin_profile_schema()) {
+            WP_CLI::error('A privát profilséma nem ellenőrizhető.');
+            return;
+        }
+        WP_CLI::success('A privát profilséma ellenőrizve. A szerkesztő zárva maradt.');
     }, ['synopsis' => '[--apply]']);
 }
 
