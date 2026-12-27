@@ -1,3 +1,7 @@
+## 2026-12-27 — Civil Admin #2524 zárt beszámolócsomag
+
+A #2524 egyfájlos zárt kiadás a #378 profil elődjét őrzi. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-27-civil-report-closed.md).
+
 ## 2026-12-27 — Civil Admin privát profilpiszkozat
 
 A meglévő egyfájlos kiadás saját előddel, zárt sémalépéssel és külön kapcsolóval készül. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-27-civil-profile-pilot.md).
