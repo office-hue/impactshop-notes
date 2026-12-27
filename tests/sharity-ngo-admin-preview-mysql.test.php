@@ -9,7 +9,10 @@ if ($port === false || $port === 3306) {
 }
 
 define('ABSPATH', __DIR__ . '/');
-define('DB_NAME', 'sharityh_ngo_stage');
+define('ARRAY_A', 'ARRAY_A');
+$profilePilot = ($argv[1] ?? '') === '--profile-pilot';
+define('DB_NAME', $profilePilot ? 'sharityh_wp1' : 'sharityh_ngo_stage');
+function wp_get_environment_type(): string { return 'production'; }
 define('WP_CLI', PHP_SAPI === 'cli');
 
 class WP_REST_Request
@@ -38,6 +41,12 @@ final class PreviewFixtureWpdb
     public string $prefix = 'stg_';
     public function __construct(public mysqli $dbh) {}
 
+    public string $last_error = '';
+    public function query(string $sql): int { $this->dbh->query($sql); return $this->dbh->affected_rows; }
+    public function get_row(string $sql, string $mode): ?array { return $this->dbh->query($sql)->fetch_assoc(); }
+    public function get_var(string $sql): mixed { return $this->dbh->query($sql)->fetch_row()[0] ?? null; }
+    public function get_results(string $sql, string $mode): array { return $this->dbh->query($sql)->fetch_all(MYSQLI_ASSOC); }
+
     public function prepare(string $sql, ...$values): string
     {
         $cursor = 0;
@@ -56,7 +65,7 @@ class ImpactShop_Sharity_Web_Session
     {
         $pseudo = $request->get_header('test-pseudo');
         return $pseudo === '' ? new WP_REST_Response([], 401) : [
-            'subject_ref' => self::subject_ref_for_pseudo($pseudo), 'owner_grant_hash' => hash('sha256', $pseudo),
+            'pseudo_id' => $pseudo, 'subject_ref' => self::subject_ref_for_pseudo($pseudo), 'owner_grant_hash' => hash('sha256', $pseudo),
         ];
     }
 
@@ -269,6 +278,78 @@ if (($argv[1] ?? '') === '--exchange-worker') {
     $result = sharity_ngo_preview_exchange(new WP_REST_Request($fixture['exchange'], $fixture['auth']));
     echo $result->get_status(), "\n";
     $connection->close();
+    exit;
+}
+
+if ($profilePilot) {
+    $schema = 'ngo_profile_test_' . bin2hex(random_bytes(6));
+    $connection->query("CREATE DATABASE {$schema}");
+    try {
+        $connection->select_db($schema);
+        $wpdb = new PreviewFixtureWpdb($connection);
+        $wpdb->prefix = 'wp_';
+        $connection->query('CREATE TABLE stg_grants (grant_hash CHAR(64) PRIMARY KEY, pseudo_id VARCHAR(32), active TINYINT NOT NULL) ENGINE=InnoDB');
+        $connection->query('CREATE TABLE wp_sharity_ngo_catalog (sharity_ngo_id BIGINT UNSIGNED PRIMARY KEY, is_active TINYINT NOT NULL) ENGINE=InnoDB');
+        $connection->query('CREATE TABLE wp_sharity_ngo_representation (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, ngo_id BIGINT UNSIGNED NOT NULL,
+            subject_ref CHAR(76) NOT NULL, open_slot TINYINT NULL, state VARCHAR(8) NOT NULL,
+            UNIQUE KEY open_pair (ngo_id, subject_ref, open_slot)
+        ) ENGINE=InnoDB');
+        $connection->query('INSERT INTO wp_sharity_ngo_catalog VALUES (102,1),(28,1),(99,1)');
+        $owners = [102 => 'fakeowner111', 28 => 'fakeowner222'];
+        $pairs = array_map([ImpactShop_Sharity_Web_Session::class, 'subject_ref_for_pseudo'], $owners);
+        foreach ($owners as $id => $owner) {
+            $connection->query($wpdb->prepare("INSERT INTO wp_sharity_ngo_representation (ngo_id,subject_ref,open_slot,state)
+                VALUES (%d,%s,1,'active')", $id, $pairs[$id]));
+            $connection->query($wpdb->prepare('INSERT INTO stg_grants VALUES (%s,%s,1)', hash('sha256', $owner), $owner));
+        }
+        $options = [
+            'home' => 'https://app.sharity.hu', 'siteurl' => 'https://app.sharity.hu',
+            'sharity_ngo_admin_representation_enabled' => ['phase' => 'request', 'pairs' => $pairs],
+        ];
+        $fixture_operator = 7;
+        $fixture_manage_options = false;
+        check(!str_contains(publicationCli('pilot-schema', [], ['apply' => true]), 'zárva maradt'), 'Unprivileged schema accepted.');
+        $fixture_manage_options = true;
+        check(!str_contains(publicationCli('pilot-schema'), 'zárva maradt'), 'Schema allowed without apply.');
+        $schemaResult = publicationCli('pilot-schema', [], ['apply' => true]);
+        check(str_contains($schemaResult, 'zárva maradt'), 'Pilot schema failed.');
+        $profile = static fn (int $id, string $owner, ?array $input = null) => sharity_ngo_admin_profile_route(
+            new WP_REST_Request($input ?? [], ['test-pseudo' => $owner], $id, $input === null ? 'GET' : 'POST')
+        );
+        check($profile(102, $owners[102])->get_status() === 404, 'Closed editor exposed a draft.');
+        $options['sharity_ngo_admin_profile_pilot'] = '1';
+        check($profile(102, '')->get_status() === 401, 'Anonymous editor allowed.');
+        $options['home'] = 'https://other.invalid';
+        check($profile(102, $owners[102])->get_status() === 404, 'Wrong site enabled the pilot.');
+        $options['home'] = $options['siteurl'];
+        foreach ($owners as $id => $owner) {
+            $other = $id === 102 ? 28 : 102;
+            $draft = ['introduction' => 'Saját piszkozat ' . $id, 'logo_url' => '', 'cover_url' => '', 'links' => []];
+            $input = ['version' => 0, 'draft' => $draft];
+            $initial = $profile($id, $owner);
+            check($initial->get_status() === 200 && $initial->get_data()['version'] === 0
+                && $initial->headers['Cache-Control'] === 'private, no-store', 'Initial draft was unavailable.');
+            foreach ([$other, 99] as $wrong) {
+                check($profile($wrong, $owner)->get_status() === 404
+                    && $profile($wrong, $owner, $input)->get_status() === 404, 'Foreign profile access.');
+            }
+            $saved = $profile($id, $owner, $input);
+            check($saved->get_status() === 200 && $saved->get_data()['version'] === 1
+                && $profile($id, $owner)->get_data()['draft'] === $draft, 'Own save failed.');
+            check($profile($id, $owner, $input)->get_status() === 409, 'Stale save accepted.');
+        }
+        $connection->query('UPDATE stg_grants SET active=0');
+        check($profile(28, $owners[28], ['version' => 1, 'draft' => $draft])->get_status() === 403, 'Revoked grant saved.');
+        $connection->query("UPDATE wp_sharity_ngo_representation SET state='revoked' WHERE ngo_id=102");
+        check($profile(102, $owners[102])->get_status() === 403, 'Revoked representation read.');
+        $options['sharity_ngo_admin_representation_enabled'] = '1';
+        check($profile(28, $owners[28])->get_status() === 404, 'General flag enabled pilot.');
+        echo "NGO private pilot draft checks passed.\n";
+    } finally {
+        $connection->query("DROP DATABASE {$schema}");
+        $connection->close();
+    }
     exit;
 }
 

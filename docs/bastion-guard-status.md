@@ -1,3 +1,7 @@
+## 2026-12-27 — Civil Admin privát profilpiszkozat
+
+A meglévő egyfájlos kiadás saját előddel, zárt sémalépéssel és külön kapcsolóval készül. [Kiadási és visszaállítási rekord](protected-change-records/2026-12-27-civil-profile-pilot.md).
+
 ## 2026-12-26 — Civil Admin kétfiókos kérelmezés
 
 A két fiókhoz kötött GET és POST a meglévő egyfájlos kiadási útját használja. A [védett változási rekord](protected-change-records/2026-12-24-civil-admin-representation-pilot.md) tartalmazza a célpróbát és a visszaállítást.
