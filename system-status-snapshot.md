@@ -1,3 +1,7 @@
+## 2026-12-27 — A korábbi ÁSZF archív jelölése
+
+A magyar és angol jogi dokumentumjegyzék az aktuális magyar ÁSZF mellé sorolja a 2026. február 25-i v2.0 eredeti magyar és angol HTML- és PDF-változatát. Az archív jelzés a jegyzékben jelenik meg. A négy eredeti fájl változatlan. A kiadás és az élő ellenőrzés függőben van.
+
 ## 2026-12-27 — Civil Admin privát profilpiszkozat
 
 A WP forrásjelölt és az izolált kétfiókos MySQL-próba kész. A Web összehangolása, a zárt telepítés, a séma és az éles elfogadás függő.
