@@ -538,6 +538,75 @@ if ($profilePilot) {
                     check($own('removed')===$plain,'Removed right still exposed amounts.');
                 }
                 $supportDto = $dto;
+                if (($argv[3] ?? '') === '--delete-case') {
+                    check(DB_NAME === $schema && preg_match('/\\Ango_profile_test_[a-f0-9]{12}\\z/', $schema)
+                        && $connection->query('SELECT DATABASE()')->fetch_row()[0] === $schema, 'Wrong isolated schema.');
+                    $id = 102;
+                    $owner = $owners[$id];
+                    $case = $cases[$id];
+                    $table = sharity_ngo_report_table();
+                    $before = $profile($id, $owner)->get_data();
+                    $new = str_repeat('c', 32);
+                    $newKey = 'report_support_' . $id . '_' . $new;
+                    $call('A.new', 'create', 201, $owner, $id, '', ['report_id'=>$new, 'period'=>'2026-10',
+                        'narrative'=>'Fiktív közös ügy']);
+                    $call('A.newEdit', 'edit', 200, $owner, $id, $new, ['period'=>'2026-10',
+                        'version'=>1, 'narrative'=>'Fiktív közös ügy, ellenőrizve']);
+                    $call('A.newNoRight', 'read', 200, $owner, $id, $new);
+                    check(!isset($dto['A.newNoRight']['body']['report']['support']), 'Support before grant.');
+                    $binding = ['ngo_id'=>$id, 'report_id'=>$new, 'report_version'=>2, 'period'=>'2026-10',
+                        'campaign'=>'campaign-102', 'program'=>'program-102'];
+                    $grant = $binding + ['right'=>'support_read', 'sources'=>['shop','ad_network'], 'active'=>true,
+                        'representation_id'=>1, 'grant_hash'=>hash('sha256',$owner), 'expires'=>time()+180];
+                    $common = $binding + ['currency'=>'HUF','verified'=>true,'status'=>'credited',
+                        'beneficiary_credited'=>true, 'revision'=>1];
+                    $shop = $common + ['source'=>'shop','receipt'=>'s1','donation_amount_huf'=>300000,'partner_approved'=>true];
+                    $ads = $common + ['source'=>'ad_network','receipt'=>'a1','civil_minor'=>12000000,
+                        'allocated'=>true,'gross_settled'=>true];
+                    foreach ([1=>'complete', 2=>'corrected', 3=>'sameAmountNewRevision'] as $revision=>$label) {
+                        $network = [$ads];
+                        if ($revision > 1) {
+                            $network[] = ['revision'=>2,'civil_minor'=>9000000] + $ads;
+                        }
+                        if ($revision === 3) {
+                            $network[] = ['revision'=>3,'civil_minor'=>9000000] + $ads;
+                        }
+                        $facts = $binding + ['revision'=>$revision, 'shop'=>['revision'=>1,'items'=>[$shop]],
+                            'ad_network'=>['revision'=>$revision,'items'=>$network]];
+                        $raw = json_encode($facts, JSON_THROW_ON_ERROR);
+                        $put($newKey . '_facts', $raw);
+                        $put($newKey . '_grant',json_encode($grant + ['revision'=>$revision,
+                            'snapshot_sha256'=>hash('sha256',$raw)], JSON_THROW_ON_ERROR));
+                        $current = $call('A.new.' . $label, 'read', 200, $owner, $id, $new);
+                        check($current['report']['support'] === $dto['A.' . $label]['body']['report']['support'],
+                            'New synthetic binding differs from the accepted support view.');
+                    }
+                    $call('A.newForeign','read',404,$owners[28],$id,$new);
+                    $connection->begin_transaction();
+                    try {
+                        $connection->query($wpdb->prepare("DELETE FROM {$table} WHERE ngo_id=%d AND representation_id=1
+                            AND grant_hash=%s AND report_id=%s AND state='draft' AND version=2", $id, hash('sha256',$owner), $new));
+                        check($connection->affected_rows===1,'Expected one new synthetic report.');
+                        $connection->query($wpdb->prepare('DELETE FROM wp_options WHERE option_name IN (%s,%s)',
+                            $newKey . '_facts',$newKey . '_grant'));
+                        check($connection->affected_rows===2,'Expected two new synthetic options.');
+                        $connection->commit();
+                    } catch (Throwable $e) {
+                        $connection->rollback();
+                        throw $e;
+                    }
+                    $call('A.deleted','read',404,$owner,$id,$new);
+                    $list = $call('A.afterDelete','list',200,$owner,$id);
+                    check(count($list['reports'])===1 && $list['reports'][0]['report_id']===$case, 'Prior case changed.');
+                    check($call('A.original','read',200,$owner,$id,$case)===$textDto['A.read']['body']
+                        && $profile($id,$owner)->get_data()===$before,'Prior case or profile changed.');
+                    check((int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM wp_options WHERE option_name IN (%s,%s)',
+                        $newKey . '_facts',$newKey . '_grant'))===0,'New options remain.');
+                    $extra = array_diff_key($dto,$supportDto);
+                    check(count($extra)===10, 'Unexpected deletion proof.');
+                    echo 'REPORT_DELETION ',json_encode($extra, JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),PHP_EOL;
+                    $dto = $supportDto;
+                }
                 $dto = $textDto;
             }
             $connection->query("DELETE FROM wp_options WHERE option_name='sharity_ngo_report_product'");
