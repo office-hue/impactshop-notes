@@ -2413,6 +2413,82 @@ function sharity_report_release(array $report, string $audience, array $approval
     }
 }
 
+// Only independently verified, local evidence can contribute to the two read-only rows.
+function sharity_ngo_report_support_rows(array $facts, array $binding): ?array
+{
+    $sources = ['shop', 'ad_network'];
+    $totals = $flags = $seen = $latest = $conflicts = [];
+    foreach ($sources as $source) {
+        $ledger = $facts[$source] ?? null;
+        if (!is_array($ledger) || !is_int($ledger['revision'] ?? null)
+            || $ledger['revision'] < 1 || $ledger['revision'] > $facts['revision']
+            || !is_array($ledger['items'] ?? null) || !array_is_list($ledger['items'])) {
+            return null;
+        }
+        $totals[$source] = null;
+        $flags[$source] = $ledger['items'] ? 0 : 1;
+        foreach ($ledger['items'] as $item) {
+            if (!is_array($item) || !sharity_report_id($item['receipt'] ?? null)
+                || ($item['source'] ?? null) !== $source || ($item['currency'] ?? null) !== 'HUF'
+                || !is_int($item['revision'] ?? null) || $item['revision'] < 1
+                || $item['revision'] > $ledger['revision'] || ($item['verified'] ?? null) !== true
+                || !in_array($item['status'] ?? null, ['credited', 'pending', 'disputed'], true)) {
+                return null;
+            }
+            foreach ($binding as $field => $value) {
+                if (($item[$field] ?? null) !== $value) {
+                    return null;
+                }
+            }
+            $id = $item['receipt'];
+            $rev = $item['revision'];
+            ksort($item);
+            if (isset($seen[$id][$rev]) && $seen[$id][$rev] !== $item) {
+                $conflicts[$id] = true;
+            }
+            $seen[$id][$rev] = $item;
+            if ($rev > ($latest[$id][$source]['revision'] ?? 0)) {
+                $latest[$id][$source] = $item;
+            }
+        }
+    }
+    // A replacement supersedes the older amount. An ambiguous physical receipt counts nowhere.
+    foreach ($latest as $id => $items) {
+        foreach ($items as $source => $item) {
+            if (count($items) > 1 || isset($conflicts[$id]) || $item['status'] === 'disputed') {
+                $flags[$source] = 2;
+                continue;
+            }
+            $shop = $source === 'shop';
+            $proven = $shop ? ($item['partner_approved'] ?? null) === true
+                : (($item['gross_settled'] ?? null) === true && ($item['allocated'] ?? null) === true);
+            if (!$proven || $item['status'] !== 'credited' || ($item['beneficiary_credited'] ?? null) !== true) {
+                $flags[$source] = max(1, $flags[$source]);
+                continue;
+            }
+            $amount = $item[$shop ? 'donation_amount_huf' : 'civil_minor'] ?? null;
+            $factor = $shop ? 100 : 1;
+            if (!is_int($amount) || $amount < 0 || $amount > intdiv(9007199254740991 - ($totals[$source] ?? 0), $factor)) {
+                return null;
+            }
+            $totals[$source] = ($totals[$source] ?? 0) + $amount * $factor;
+        }
+    }
+    $rows = [];
+    foreach ($sources as $source) {
+        $rows[] = ['source' => $source, 'status' => ['credited', 'pending', 'disputed'][$flags[$source]],
+            'coverage' => $flags[$source] ? 'partial' : 'complete', 'revision' => $facts[$source]['revision'],
+            'amount_minor' => $totals[$source] === null ? null : (string) $totals[$source]];
+    }
+    $total = max($flags) === 0 ? array_sum($totals) : null;
+    if ($total !== null && $total > 9007199254740991) {
+        return null;
+    }
+    return ['version' => 1, 'report_version' => $binding['report_version'], 'revision' => $facts['revision'],
+        'period' => $binding['period'], 'currency' => 'HUF', 'scale' => 2, 'rows' => $rows,
+        'total_minor' => $total === null ? null : (string) $total];
+}
+
 // report-indicators.php
 
 // Largest remainders. The uncovered cost participates but loses ties to real IDs.
@@ -2832,6 +2908,48 @@ function sharity_ngo_report_project(array $row, bool $detail): array
     $view = array_intersect_key($row, array_flip($fields));
     $view['version'] = (int) $view['version'];
     return $view;
+}
+
+// The two source owners have not authorized a live reader. Only the isolated CLI fixture supplies inputs.
+function sharity_ngo_report_support_read(mysqli $db, array $scope, array $report): ?array
+{
+    if (PHP_SAPI !== 'cli' || !defined('SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC')
+        || SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC !== true || !preg_match('/\Ango_profile_test_[a-f0-9]{12}\z/', DB_NAME)) {
+        return null;
+    }
+    global $wpdb;
+    $name = 'report_support_' . $scope['ngo_id'] . '_' . $report['report_id'];
+    $rows = sharity_ngo_admin_advice_rows($db,
+        "SELECT option_name, option_value FROM {$wpdb->prefix}options WHERE option_name IN (?, ?) ORDER BY option_name FOR UPDATE",
+        [$name . '_grant', $name . '_facts']);
+    $locked = array_column($rows, 'option_value', 'option_name');
+    $raw = $locked[$name . '_facts'] ?? '';
+    $permission = $locked[$name . '_grant'] ?? '';
+    if (!$raw || !$permission || strlen($raw) > 262144 || strlen($permission) > 4096) {
+        return null;
+    }
+    $grant = json_decode($permission, true, 8);
+    $facts = json_decode($raw, true, 12);
+    if (!is_array($grant) || !is_array($facts) || ($grant['right'] ?? null) !== 'support_read'
+        || ($grant['sources'] ?? null) !== ['shop', 'ad_network'] || ($grant['active'] ?? null) !== true
+        || !is_int($grant['expires'] ?? null) || $grant['expires'] <= time()
+        || ($grant['representation_id'] ?? null) !== $scope['representation_id']
+        || ($grant['grant_hash'] ?? null) !== $scope['grant_hash']
+        || !sharity_report_id($grant['campaign'] ?? null) || !sharity_report_id($grant['program'] ?? null)
+        || !is_int($grant['revision'] ?? null) || $grant['revision'] < 1 || $grant['revision'] > 9007199254740991
+        || ($facts['revision'] ?? null) !== $grant['revision']
+        || ($grant['snapshot_sha256'] ?? null) !== hash('sha256', $raw)) {
+        return null;
+    }
+    $binding = ['ngo_id' => $scope['ngo_id'], 'report_id' => $report['report_id'],
+        'report_version' => $report['version'], 'period' => $report['period'],
+        'campaign' => $grant['campaign'], 'program' => $grant['program']];
+    foreach ($binding as $field => $value) {
+        if (($grant[$field] ?? null) !== $value || ($facts[$field] ?? null) !== $value) {
+            return null;
+        }
+    }
+    return sharity_ngo_report_support_rows($facts, $binding);
 }
 
 function sharity_ngo_report_list(mysqli $db, array $scope): array
@@ -4478,6 +4596,15 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
             if ($operation === 'read') {
                 $detail = $privateEnabled ? sharity_ngo_report_w1_detail($db, $caseKeys, $row)
                     : sharity_ngo_report_project($row, true);
+                if ($product) {
+                    $support = sharity_ngo_report_support_read($db, $scope, $detail);
+                    if ($expires <= time()) {
+                        return sharity_ngo_admin_error('unauthorized', 401);
+                    }
+                    if ($support !== null) {
+                        $detail['support'] = $support;
+                    }
+                }
                 return sharity_ngo_admin_response(['ok' => true, 'report' => $detail]);
             }
             return sharity_ngo_report_change($db, $keys, $row, $operation, $input);

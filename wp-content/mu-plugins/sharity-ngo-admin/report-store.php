@@ -111,6 +111,48 @@ function sharity_ngo_report_project(array $row, bool $detail): array
     return $view;
 }
 
+// The two source owners have not authorized a live reader. Only the isolated CLI fixture supplies inputs.
+function sharity_ngo_report_support_read(mysqli $db, array $scope, array $report): ?array
+{
+    if (PHP_SAPI !== 'cli' || !defined('SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC')
+        || SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC !== true || !preg_match('/\Ango_profile_test_[a-f0-9]{12}\z/', DB_NAME)) {
+        return null;
+    }
+    global $wpdb;
+    $name = 'report_support_' . $scope['ngo_id'] . '_' . $report['report_id'];
+    $rows = sharity_ngo_admin_advice_rows($db,
+        "SELECT option_name, option_value FROM {$wpdb->prefix}options WHERE option_name IN (?, ?) ORDER BY option_name FOR UPDATE",
+        [$name . '_grant', $name . '_facts']);
+    $locked = array_column($rows, 'option_value', 'option_name');
+    $raw = $locked[$name . '_facts'] ?? '';
+    $permission = $locked[$name . '_grant'] ?? '';
+    if (!$raw || !$permission || strlen($raw) > 262144 || strlen($permission) > 4096) {
+        return null;
+    }
+    $grant = json_decode($permission, true, 8);
+    $facts = json_decode($raw, true, 12);
+    if (!is_array($grant) || !is_array($facts) || ($grant['right'] ?? null) !== 'support_read'
+        || ($grant['sources'] ?? null) !== ['shop', 'ad_network'] || ($grant['active'] ?? null) !== true
+        || !is_int($grant['expires'] ?? null) || $grant['expires'] <= time()
+        || ($grant['representation_id'] ?? null) !== $scope['representation_id']
+        || ($grant['grant_hash'] ?? null) !== $scope['grant_hash']
+        || !sharity_report_id($grant['campaign'] ?? null) || !sharity_report_id($grant['program'] ?? null)
+        || !is_int($grant['revision'] ?? null) || $grant['revision'] < 1 || $grant['revision'] > 9007199254740991
+        || ($facts['revision'] ?? null) !== $grant['revision']
+        || ($grant['snapshot_sha256'] ?? null) !== hash('sha256', $raw)) {
+        return null;
+    }
+    $binding = ['ngo_id' => $scope['ngo_id'], 'report_id' => $report['report_id'],
+        'report_version' => $report['version'], 'period' => $report['period'],
+        'campaign' => $grant['campaign'], 'program' => $grant['program']];
+    foreach ($binding as $field => $value) {
+        if (($grant[$field] ?? null) !== $value || ($facts[$field] ?? null) !== $value) {
+            return null;
+        }
+    }
+    return sharity_ngo_report_support_rows($facts, $binding);
+}
+
 function sharity_ngo_report_list(mysqli $db, array $scope): array
 {
     $table = sharity_ngo_report_table();

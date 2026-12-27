@@ -456,6 +456,90 @@ if ($profilePilot) {
                 }
                 check($before === $profile($id, $owner)->get_data(), 'Profile changed with report.');
             }
+            if (($argv[2] ?? '') === '--support') {
+                define('SHARITY_NGO_REPORT_SUPPORT_SYNTHETIC', true);
+                $textDto = $dto;
+                $dto = array_intersect_key($textDto, array_flip(['A.foreign','A.wrongCase','B.foreign','B.wrongCase']));
+                $put = static function (string $name, string $value) use ($connection, $wpdb): void {
+                    $connection->query($wpdb->prepare('REPLACE INTO wp_options VALUES (%s,%s)', $name, $value));
+                };
+                foreach ($owners as $ngo => $who) {
+                    $tag = $ngo === 102 ? 'A.' : 'B.';
+                    $case = $cases[$ngo];
+                    $key = 'report_support_' . $ngo . '_' . $case;
+                    $own = static fn(string $label) => $call($tag . $label, 'read', 200, $who, $ngo, $case)['report'];
+                    $plain = $textDto[$tag . 'read']['body']['report'];
+                    check($own('noPermission') === $plain, 'Missing grant exposed amounts.');
+                    $binding = ['ngo_id'=>$ngo, 'report_id'=>$case, 'report_version'=>2, 'period'=>'2026-10',
+                        'campaign'=>'campaign-' . $ngo, 'program'=>'program-' . $ngo];
+                    $grant = $binding + ['right'=>'support_read', 'sources'=>['shop','ad_network'], 'active'=>true,
+                        'representation_id'=>$ngo === 102 ? 1 : 2, 'grant_hash'=>hash('sha256', $who), 'expires'=>time()+180];
+                    $common = $binding + ['currency'=>'HUF','verified'=>true,'status'=>'credited',
+                        'beneficiary_credited'=>true, 'revision'=>1];
+                    $shop = $common + ['source'=>'shop','receipt'=>'s1','donation_amount_huf'=>300000,'partner_approved'=>true];
+                    $ads = $common + ['source'=>'ad_network','receipt'=>'a1','civil_minor'=>12000000,
+                        'allocated'=>true,'gross_settled'=>true];
+                    $show = static function (string $name, int $rev, array $sales, array $network, ?string $expected,
+                        array $override=[]) use ($put,$key,$own,$binding,$grant,$plain): array {
+                        $ledger = static fn(array $items): array => ['items'=>$items,'revision'=>max([1,...array_column($items,'revision')])];
+                        $facts = $binding + ['revision'=>$rev,'shop'=>$ledger($sales),'ad_network'=>$ledger($network)];
+                        $raw = json_encode($facts, JSON_THROW_ON_ERROR);
+                        $put($key . '_facts', $raw);
+                        $put($key . '_grant', json_encode($override + $grant + [
+                            'revision'=>$rev,'snapshot_sha256'=>hash('sha256',$raw)], JSON_THROW_ON_ERROR));
+                        $view = $own($name);
+                        if ($expected === 'hidden') {
+                            check($view === $plain, $name . ' exposed support or lost own text.');
+                            return [];
+                        }
+                        $support = $view['support'] ?? [];
+                        unset($view['support']);
+                        check($view === $plain && $support['total_minor'] === $expected
+                            && $support['revision'] === $rev && $support['report_version'] === 2, $name . ' wrong detail.');
+                        return $support['rows'];
+                    };
+                    if ($ngo === 28) {
+                        $show('zero',1,[['donation_amount_huf'=>0]+$shop],[['civil_minor'=>0]+$ads],'0');
+                        $show('complete',2,[['revision'=>2,'donation_amount_huf'=>20000]+$shop],
+                            [['revision'=>2,'civil_minor'=>3000000]+$ads],'5000000');
+                        continue;
+                    }
+                    $show('complete',1,[$shop,$shop],[$ads],'42000000');
+                    $fix = ['revision'=>2,'civil_minor'=>9000000]+$ads;
+                    $show('corrected',2,[$shop],[$fix,$ads],'39000000');
+                    $show('sameAmountNewRevision',3,[$shop],[['revision'=>3]+$fix,$fix,$ads],'39000000');
+                    $missing = $show('missing',4,[$shop],[['revision'=>4,'beneficiary_credited'=>false]+$fix],null);
+                    check($missing[0]['amount_minor']==='30000000' && $missing[1]['amount_minor']===null,'Unknown turned into zero.');
+                    $later = ['revision'=>2,'status'=>'pending','receipt'=>'s2','donation_amount_huf'=>50000]+$shop;
+                    $mixed = $show('mixed',5,[$shop,$later],[['revision'=>5]+$ads],null);
+                    check($mixed[0]['amount_minor']==='30000000' && $mixed[0]['status']==='pending','Pending included.');
+                    $show('disputed',6,[$shop,['revision'=>3,'status'=>'disputed']+$later],[['revision'=>5]+$ads],null);
+                    $both = $show('overlap',7,[['revision'=>4]+$shop],[['revision'=>6,'receipt'=>'s1']+$ads],null);
+                    check(array_column($both,'amount_minor')===[null,null], 'Double claim survived.');
+                    foreach (['otherGrant'=>['grant_hash'=>hash('sha256',$owners[28])], 'wrongCampaign'=>['campaign'=>'another'],
+                        'wrongPeriod'=>['period'=>'2026-09'], 'staleCase'=>['report_version'=>1], 'expiredRevision'=>['revision'=>1],
+                        'revokedPermission'=>['active'=>false], 'expiredGrant'=>['expires'=>time()-1],
+                        'oneChannel'=>['sources'=>['shop']], 'changedFacts'=>['snapshot_sha256'=>str_repeat('0',64)]]
+                        as $label=>$override) {
+                        $show($label,8,[$shop],[$ads],'hidden',$override);
+                    }
+                    $show('foreignItem',8,[['ngo_id'=>28]+$shop],[$ads],'hidden');
+                    $show('unsettled',8,[$shop],[['gross_settled'=>false]+$ads],null);
+                    $show('unallocated',8,[$shop],[['allocated'=>false]+$ads],null);
+                    $show('unapproved',8,[['partner_approved'=>false]+$shop],[$ads],null);
+                    $show('conflict',8,[$shop],[$ads,['civil_minor'=>1]+$ads],null);
+                    $show('wrongCurrency',8,[['currency'=>'EUR']+$shop],[$ads],'hidden');
+                    $show('overflow',8,[['donation_amount_huf'=>PHP_INT_MAX]+$shop],[$ads],'hidden');
+                    $show('validAgain',9,[$shop],[$ads],'42000000');
+                    $call('foreignWithGrant','read',404,$owners[28],102,$case);
+                    $call('forgedEdit','edit',422,$who,$ngo,$case,['version'=>2,'period'=>'2026-10',
+                        'narrative'=>'unchanged','support'=>['total_minor'=>'1']]);
+                    $connection->query($wpdb->prepare('DELETE FROM wp_options WHERE option_name=%s',$key . '_grant'));
+                    check($own('removed')===$plain,'Removed right still exposed amounts.');
+                }
+                $supportDto = $dto;
+                $dto = $textDto;
+            }
             $connection->query("DELETE FROM wp_options WHERE option_name='sharity_ngo_report_product'");
             $call('staleOption', 'edit', 404, $owners[28], 28, $cases[28], ['version' => 2] + $edit);
             $connection->query($wpdb->prepare('INSERT INTO wp_options VALUES (%s,%s)',
@@ -479,6 +563,10 @@ if ($profilePilot) {
                 'Unexpected persisted versions.');
             $connection->query("ALTER TABLE {$table} DROP INDEX recent");
             $call('badSchema', 'scope', 503, $owners[28]);
+            if (isset($supportDto)) {
+                $supportDto += ['revoked'=>$dto['revoked'],'expired'=>$dto['expired']];
+                echo 'REPORT_SUPPORT ', json_encode($supportDto, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), PHP_EOL;
+            }
             echo 'REPORT_PRODUCT ', json_encode($dto, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), PHP_EOL;
         }
         $connection->query('UPDATE stg_grants SET active=0');

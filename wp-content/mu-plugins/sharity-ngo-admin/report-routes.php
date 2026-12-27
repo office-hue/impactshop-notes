@@ -238,6 +238,15 @@ function sharity_ngo_report_route(WP_REST_Request $request, string $operation): 
             if ($operation === 'read') {
                 $detail = $privateEnabled ? sharity_ngo_report_w1_detail($db, $caseKeys, $row)
                     : sharity_ngo_report_project($row, true);
+                if ($product) {
+                    $support = sharity_ngo_report_support_read($db, $scope, $detail);
+                    if ($expires <= time()) {
+                        return sharity_ngo_admin_error('unauthorized', 401);
+                    }
+                    if ($support !== null) {
+                        $detail['support'] = $support;
+                    }
+                }
                 return sharity_ngo_admin_response(['ok' => true, 'report' => $detail]);
             }
             return sharity_ngo_report_change($db, $keys, $row, $operation, $input);

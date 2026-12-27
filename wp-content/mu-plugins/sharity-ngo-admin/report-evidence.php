@@ -113,3 +113,79 @@ function sharity_report_release(array $report, string $audience, array $approval
         return null;
     }
 }
+
+// Only independently verified, local evidence can contribute to the two read-only rows.
+function sharity_ngo_report_support_rows(array $facts, array $binding): ?array
+{
+    $sources = ['shop', 'ad_network'];
+    $totals = $flags = $seen = $latest = $conflicts = [];
+    foreach ($sources as $source) {
+        $ledger = $facts[$source] ?? null;
+        if (!is_array($ledger) || !is_int($ledger['revision'] ?? null)
+            || $ledger['revision'] < 1 || $ledger['revision'] > $facts['revision']
+            || !is_array($ledger['items'] ?? null) || !array_is_list($ledger['items'])) {
+            return null;
+        }
+        $totals[$source] = null;
+        $flags[$source] = $ledger['items'] ? 0 : 1;
+        foreach ($ledger['items'] as $item) {
+            if (!is_array($item) || !sharity_report_id($item['receipt'] ?? null)
+                || ($item['source'] ?? null) !== $source || ($item['currency'] ?? null) !== 'HUF'
+                || !is_int($item['revision'] ?? null) || $item['revision'] < 1
+                || $item['revision'] > $ledger['revision'] || ($item['verified'] ?? null) !== true
+                || !in_array($item['status'] ?? null, ['credited', 'pending', 'disputed'], true)) {
+                return null;
+            }
+            foreach ($binding as $field => $value) {
+                if (($item[$field] ?? null) !== $value) {
+                    return null;
+                }
+            }
+            $id = $item['receipt'];
+            $rev = $item['revision'];
+            ksort($item);
+            if (isset($seen[$id][$rev]) && $seen[$id][$rev] !== $item) {
+                $conflicts[$id] = true;
+            }
+            $seen[$id][$rev] = $item;
+            if ($rev > ($latest[$id][$source]['revision'] ?? 0)) {
+                $latest[$id][$source] = $item;
+            }
+        }
+    }
+    // A replacement supersedes the older amount. An ambiguous physical receipt counts nowhere.
+    foreach ($latest as $id => $items) {
+        foreach ($items as $source => $item) {
+            if (count($items) > 1 || isset($conflicts[$id]) || $item['status'] === 'disputed') {
+                $flags[$source] = 2;
+                continue;
+            }
+            $shop = $source === 'shop';
+            $proven = $shop ? ($item['partner_approved'] ?? null) === true
+                : (($item['gross_settled'] ?? null) === true && ($item['allocated'] ?? null) === true);
+            if (!$proven || $item['status'] !== 'credited' || ($item['beneficiary_credited'] ?? null) !== true) {
+                $flags[$source] = max(1, $flags[$source]);
+                continue;
+            }
+            $amount = $item[$shop ? 'donation_amount_huf' : 'civil_minor'] ?? null;
+            $factor = $shop ? 100 : 1;
+            if (!is_int($amount) || $amount < 0 || $amount > intdiv(9007199254740991 - ($totals[$source] ?? 0), $factor)) {
+                return null;
+            }
+            $totals[$source] = ($totals[$source] ?? 0) + $amount * $factor;
+        }
+    }
+    $rows = [];
+    foreach ($sources as $source) {
+        $rows[] = ['source' => $source, 'status' => ['credited', 'pending', 'disputed'][$flags[$source]],
+            'coverage' => $flags[$source] ? 'partial' : 'complete', 'revision' => $facts[$source]['revision'],
+            'amount_minor' => $totals[$source] === null ? null : (string) $totals[$source]];
+    }
+    $total = max($flags) === 0 ? array_sum($totals) : null;
+    if ($total !== null && $total > 9007199254740991) {
+        return null;
+    }
+    return ['version' => 1, 'report_version' => $binding['report_version'], 'revision' => $facts['revision'],
+        'period' => $binding['period'], 'currency' => 'HUF', 'scale' => 2, 'rows' => $rows,
+        'total_minor' => $total === null ? null : (string) $total];
+}
