@@ -420,4 +420,61 @@ unset($revoke['sourceVersion']);
 $revoke['sourceVersion'] = hash('sha256',sharity_merchant_catalog_json($revoke));
 $removed = sharity_merchant_catalog_receive($prepared,$revoke,$now,null);
 check_offer(sharity_shopping_merchant_offers_public_projection($removed,$now)['offers']===[],'revoked merchant excluded from retained legacy');
+// A fresh, independently approved list can replace an expired v1 without touching v2.
+$renewAt = strtotime('2030-01-04T00:01:00Z');
+$priorOption = $prepared + ['editorialOffer'=>$editorial];
+$replacement = array_replace($plain, [
+    'checkedAt'=>'2030-01-04T00:00:30Z','validUntil'=>'2030-01-04T12:00:00Z',
+    'offers'=>[array_replace($plainOffer,['endsAt'=>'2030-01-04T14:00:00Z'])],
+]);
+$renewProof = static fn(array $prior, array $list): array => [
+    'mode'=>'renew-v1','approvedUntil'=>'2030-01-04T00:05:00Z','authorityVersion'=>str_repeat('b',64),
+    'beforeSha256'=>hash('sha256',serialize($prior)), 'sha256'=>hash('sha256',sharity_merchant_catalog_json($list)),
+];
+$renew = static fn(array $prior, array $list, ?array $proof, ?string $expected = null) =>
+    sharity_merchant_offers_option_plan($row($prior),$target,$table,'renew-v1',$list,$renewAt,$expected,$proof);
+$permit = $renewProof($priorOption,$replacement);
+[$plan,$bytes] = $renew($priorOption,$replacement,$permit);
+$renewed = unserialize($bytes,['allowed_classes'=>false]);
+check_offer($renew($priorOption,$replacement,$permit,$plan['planSha256'])===[$plan,$bytes],'repeat exact renewal plan');
+check_offer($plan['beforeSha256']===$permit['beforeSha256'] && $plan['sha256']===$permit['sha256']
+    && $plan['afterSha256']===hash('sha256',$bytes),'renewal binds both input and output');
+check_offer(sharity_merchant_catalog_matches($renewed) && $renewed['editorialOffer']===$editorial,
+    'renewal keeps editorial slice and valid digest');
+check_offer(array_diff_key($renewed['catalog'],['legacyDigest'=>1])===array_diff_key($prepared['catalog'],['legacyDigest'=>1]),
+    'all v2 state except the dependent digest remains byte-identical');
+check_offer(sharity_shopping_merchant_offers_public_projection($renewed,$renewAt)['offers']===$replacement['offers'],
+    'only the renewed offer is visible');
+check_offer(sharity_shopping_merchant_offers_public_projection($renewed,strtotime($replacement['validUntil']))['status']==='unavailable',
+    'renewal expires at the new review deadline');
+$rejectRenew = static function(callable $run, string $reason):void {
+    try { $run(); } catch (RuntimeException $error) {
+        check_offer($error->getMessage()===$reason,'renewal denies '.$reason);
+        return;
+    }
+    throw new LogicException('unexpected renewal');
+};
+$rejectRenew(static fn()=>$renew($priorOption,$replacement,null),'renewal_approval_mismatch');
+$rejectRenew(static fn()=>$renew($renewed,$replacement,$permit),'renewal_approval_mismatch');
+$rejectRenew(static fn()=>$renew($priorOption,$replacement,array_replace($permit,['approvedUntil'=>'2030-01-04T00:01:00Z'])),
+    'renewal_approval_mismatch');
+$rejectRenew(static fn()=>$renew($priorOption,$replacement,array_replace($permit,['authorityVersion'=>null])),
+    'renewal_approval_mismatch');
+$rejectRenew(static fn()=>$renew($priorOption,$replacement,array_replace($permit,['sha256'=>str_repeat('0',64)])),
+    'renewal_approval_mismatch');
+$rejectRenew(static fn()=>$renew($priorOption,$replacement,array_replace($permit,['approvedUntil'=>'2030-01-04T00:06:00Z']),$plan['planSha256']),
+    'option_plan_drift');
+$rejectRenew(static fn()=>$renew($removed,$replacement,$renewProof($removed,$replacement)),'renewal_revoked_merchant');
+$rejectRenew(static fn()=>$renew($accepted,$replacement,$renewProof($accepted,$replacement)),'renewal_predecessor_invalid');
+$rejectRenew(static fn()=>$renew($altered,$replacement,$renewProof($altered,$replacement)),'renewal_predecessor_invalid');
+$rejectRenew(static fn()=>sharity_merchant_offers_option_compose($prepared,'affiliate',$replacement,$renewAt),'catalog_managed');
+foreach ([
+    ['checkedAt'=>$plain['checkedAt']],['validUntil'=>'2030-01-06T00:00:00Z'],
+    ['offers'=>[$plainOffer]],['offers'=>[]],['approvedSources'=>[]],['complete'=>false],
+] as $change) {
+    $bad = array_replace($replacement,$change);
+    $rejectRenew(static fn()=>$renew($priorOption,$bad,$renewProof($priorOption,$bad)),'renewal_snapshot_invalid');
+}
+$bad = $replacement + ['catalog'=>[]];
+$rejectRenew(static fn()=>$renew($priorOption,$bad,$renewProof($priorOption,$bad)),'catalog_fields');
 echo $GLOBALS['checks'] . " merchant-offers checks including v2 passed\n";

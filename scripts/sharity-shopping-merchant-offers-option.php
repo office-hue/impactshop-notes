@@ -26,7 +26,7 @@ function sharity_merchant_catalog_keys(array $row, array $fields): void
 }
 
 /** The approval is provisioned by the WP operator, independently of the Sales file. */
-function sharity_merchant_catalog_approval(string $path, array $package, int $now): array
+function sharity_merchant_approval_file(string $path): array
 {
     $parent = dirname($path);
     if ($path === '' || realpath($path) !== $path || !is_file($path) || is_link($path)
@@ -41,6 +41,12 @@ function sharity_merchant_catalog_approval(string $path, array $package, int $no
     if (!is_array($approval) || sharity_merchant_catalog_json($approval) !== $bytes) {
         throw new RuntimeException('catalog_approval_invalid');
     }
+    return $approval;
+}
+
+function sharity_merchant_catalog_approval(string $path, array $package, int $now): array
+{
+    $approval = sharity_merchant_approval_file($path);
     $limit = sharity_shopping_merchant_offers_date($approval['approvedUntil'] ?? null);
     if ($limit === null || $limit <= $now || ($approval['mode'] ?? null) !== ($package['mode'] ?? null)
         || ($approval['sourceVersion'] ?? null) !== ($package['sourceVersion'] ?? null)
@@ -265,6 +271,57 @@ function sharity_merchant_catalog_receive(array $before, array $input, int $now,
     return $after;
 }
 
+/** Renew only the independently approved v1 slice retained by a partial v2 import. */
+function sharity_merchant_renew_v1(array $before, array $replacement, int $now, ?array $approval): array
+{
+    $catalog = $before['catalog'] ?? null;
+    if (!sharity_merchant_catalog_matches($before) || ($catalog['legacyRetained'] ?? null) !== true
+        || ($catalog['coverage'] ?? null) !== 'partial' || !is_array($catalog['revocations'] ?? null)) {
+        throw new RuntimeException('renewal_predecessor_invalid');
+    }
+    $limit = sharity_shopping_merchant_offers_date($approval['approvedUntil'] ?? null);
+    if (($approval['mode'] ?? null) !== 'renew-v1' || $limit === null || $limit <= $now
+        || ($approval['beforeSha256'] ?? null) !== hash('sha256', serialize($before))
+        || ($approval['sha256'] ?? null) !== hash('sha256', sharity_merchant_catalog_json($replacement))
+        || !is_string($approval['authorityVersion'] ?? null)
+        || !preg_match('/\A[a-f0-9]{64}\z/', $approval['authorityVersion'])) {
+        throw new RuntimeException('renewal_approval_mismatch');
+    }
+    sharity_merchant_catalog_keys($replacement, SHARITY_MERCHANT_OFFERS_AFFILIATE_KEYS);
+    $projected = sharity_shopping_merchant_offers_project($replacement, $now);
+    if ($projected['status'] !== 'available' || count($projected['offers']) !== count($replacement['offers'])
+        || $replacement['validUntil'] !== $projected['validUntil']
+        || sharity_shopping_merchant_offers_date($before['checkedAt'] ?? null) === null
+        || $replacement['checkedAt'] <= $before['checkedAt']) {
+        throw new RuntimeException('renewal_snapshot_invalid');
+    }
+    $blocked = [];
+    foreach ($catalog['revocations'] as $key => $revokedAt) {
+        $parts = json_decode($key, true, 4, JSON_THROW_ON_ERROR);
+        if (!is_array($parts) || !array_is_list($parts) || count($parts) !== 3
+            || !sharity_shopping_merchant_offers_key($parts[0]) || $parts[1] !== 'HU'
+            || !sharity_shopping_merchant_offers_key($parts[2])
+            || sharity_shopping_merchant_offers_date($revokedAt) === null) {
+            throw new RuntimeException('renewal_predecessor_invalid');
+        }
+        $blocked[$parts[0]] = true;
+    }
+    foreach ($replacement['offers'] as $offer) {
+        if (isset($blocked[$offer['merchantKey']])) {
+            throw new RuntimeException('renewal_revoked_merchant');
+        }
+    }
+    $after = array_replace($before, $replacement);
+    unset($catalog['legacyDigest']);
+    $legacy = array_diff_key($after, ['catalog'=>1, 'editorialOffer'=>1]);
+    $catalog['legacyDigest'] = hash('sha256', serialize([$legacy, $catalog]));
+    $after['catalog'] = $catalog;
+    if (!sharity_merchant_catalog_matches($after)) {
+        throw new RuntimeException('catalog_readback_mismatch');
+    }
+    return $after;
+}
+
 function sharity_merchant_offers_option_compose(array $before, string $slice, ?array $replacement, int $now, ?array $approval = null): array
 {
     if (($before['schemaVersion'] ?? null) !== 1) {
@@ -275,6 +332,9 @@ function sharity_merchant_offers_option_compose(array $before, string $slice, ?a
         case 'catalog':
             if ($replacement === null) { throw new RuntimeException('invalid_catalog'); }
             return sharity_merchant_catalog_receive($before, $replacement, $now, $approval);
+        case 'renew-v1':
+            if ($replacement === null) { throw new RuntimeException('renewal_snapshot_invalid'); }
+            return sharity_merchant_renew_v1($before, $replacement, $now, $approval);
         case 'affiliate':
             if (array_key_exists('catalog', $before)) { throw new RuntimeException('catalog_managed'); }
             if ($replacement === null
@@ -336,6 +396,10 @@ function sharity_merchant_offers_option_plan(
         'beforeSha256' => hash('sha256', $row['option_value']),
         'afterSha256' => hash('sha256', $after),
     ];
+    if ($slice === 'renew-v1') {
+        $receipt['approvalSha256'] = hash('sha256', sharity_merchant_catalog_json($approval));
+        $receipt['sha256'] = hash('sha256', sharity_merchant_catalog_json($replacement));
+    }
     if ($slice === 'catalog') {
         $state = unserialize($after, ['allowed_classes'=>false]);
         if (!sharity_merchant_catalog_matches($state) || $state['catalog']['sourceVersion'] !== $replacement['sourceVersion']
@@ -428,7 +492,7 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
             throw new RuntimeException('invalid_replacement_input');
         }
         $replacement = json_decode($input, true, 32, JSON_THROW_ON_ERROR);
-        if ($argv[2] === 'catalog' && (!is_array($replacement) || sharity_merchant_catalog_json($replacement) !== $input)) {
+        if (in_array($argv[2], ['catalog','renew-v1'], true) && (!is_array($replacement) || sharity_merchant_catalog_json($replacement) !== $input)) {
             throw new RuntimeException('invalid_catalog_bytes');
         }
         if ($replacement !== null && !is_array($replacement)) {
@@ -436,9 +500,11 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
         }
 
         $now = time();
-        $approval = $argv[2] === 'catalog'
-            ? sharity_merchant_catalog_approval((string) getenv('SHARITY_OFFERS_CATALOG_APPROVAL_FILE'), $replacement, $now)
-            : null;
+        $approval = match ($argv[2]) {
+            'catalog' => sharity_merchant_catalog_approval((string) getenv('SHARITY_OFFERS_CATALOG_APPROVAL_FILE'), $replacement, $now),
+            'renew-v1' => sharity_merchant_approval_file((string) getenv('SHARITY_OFFERS_RENEWAL_APPROVAL_FILE')),
+            default => null,
+        };
         $host = getenv('SHARITY_OFFERS_DB_HOST');
         $user = getenv('SHARITY_OFFERS_DB_USER');
         $password = getenv('SHARITY_OFFERS_DB_PASSWORD');
