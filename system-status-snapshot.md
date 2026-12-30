@@ -1,3 +1,7 @@
+## 2026-12-30 — Két kereskedői akció megújítása
+
+A december 30-i egyszeri megújítás után a 4home és az Alza a nyilvános WordPress-listán december 31. 09:00 budapesti időig érvényes. A böngésző első betöltésekor továbbra is előfordult hiányjelzés. Az ismételhető operátori eljárás helyi jelölt, a tényleges átadási út és a független jóváhagyás ellenőrzése még szükséges.
+
 ## 2026-12-27 — Impact Shop #383, a v2 olvasó állapota
 
 A #381 és #382 négy WordPress-fájlja mindkét környezetben betöltődött. A külön v2 indító mindkét helyen hiányzik, a POST út zárt. Az éles felület 22:31-kor négy kereskedői akciót és egy Vision Express kupont mutatott. A #383 helyi próbája sikeres. A csomag fogadása, az engedélyek, a Web javítása és a nyitás külön lépés.
