@@ -50,6 +50,14 @@ A részleges v2 mellett megőrzött v1 listát a kijelölt operátor a `plan ren
 
 A külön `SHARITY_OFFERS_RENEWAL_APPROVAL_FILE` fájl 0700 könyvtárban, 0600 móddal tartalmazza a `mode` (renew-v1), `approvedUntil`, `authorityVersion`, `beforeSha256` és `sha256` mezőket. Az operátor a friss aláírt jegyzék alapján ellenőrzi a kereskedőket, a forráscímeket és a határidőket. A két lenyomat a teljes eredeti opcióértéket és a jóváhagyott kanonikus bemenetet köti a tervhez. A megújítás a v2-ben visszavont kereskedőt kizárja. A v2 állományban csak a `legacyDigest` számolódik újra, a szerkesztett ajánlat megmarad. A nyugta a jóváhagyás, a bemenet és az utóállapot lenyomatát is tartalmazza.
 
+### A két meglévő akció ismételhető megújítása
+
+A `scripts/sharity-shopping-merchant-offers-option.php` operátori függvénye a meglévő két akcióra korlátozza a megújítást. Kizárólag a `checkedAt` és a `validUntil` változhat. Az engedélyező a Sales átadásától függetlenül ellenőrzi a két forrást, a partnerjegyzéket, a legkorábbi lejáratot és a teljes elődöt. A hívó a saját hiteles csatornáján kapja meg az engedély lenyomatát és a jegyzékből igazolt `authorityVersion`, `authorityExpiresAt`, `approvedSources` értékeket.
+
+A `sharity_merchant_run_renewal` a kijelölt WordPress-kapcsolaton, kizárólagos operátori zár alatt fut. A csomag, a jóváhagyás és a mentés külön privát könyvtárban van. Azonos, még érvényes csomag ismétlésekor a művelet írás nélkül tér vissza. A jóváhagyott új csomaghoz az eredeti `renew-v1` terv és feltételes írás tartozik. A nyugtát a teljes utóállapot és a nyilvános lista ellenőrzése után kell elfogadni. Bizonytalan írásnál előbb a tényleges állapotot kell visszaolvasni.
+
+A `sharity_merchant_restore_renewal` a saját hiteles nyugtával, ellenőrzött mentéssel és azonos utóállapot mellett állítja vissza az eredeti sort. Újabb változásnál a visszaállítás megáll. A korábbi lista saját lejárata a visszaállítás után is érvényes.
+
 A telepítés előtti ellenőrzés a #310 tényleges feedet és a főági #312 VidaXL-korlátot külön rögzíti. A v1 állapot, a négy kereskedői ajánlat és a Vision Express kódja ellenőrzendő az eredeti feltételekkel. A szolgáltatói és partnerjogokat a zárt telepítéskor nem bővítjük. A visszaállítás a v2 lezárása után az ellenőrzött saját utóképről történik. A közben visszavont tételt visszaállításkor sem lehet ismét közzétenni. Eltérés esetén az érintett forrás zárva marad.
 
 Felületi ellenőrzéskor a Vásárlási Segédben a hiteles üzletet, a három kiemelést, a teljes lista folytatását, a keresést, a lejáratot és a kódmásolást kell ellenőrizni. A részleges kör külön jelölést kap. Az ellenőrzéshez nincs szükség vásárlásra vagy partneri kattintásra.

@@ -1,3 +1,7 @@
+## 2026-12-30 — Két kereskedői akció megújítása
+
+Az operátori eljárás csak a már jóváhagyott két ajánlat időpontjait engedi frissíteni. Az engedélyező a Sales csomagjától függetlenül ellenőrzi a forrásokat és az elődöt. A helyi ellenpróba az ismételt beadásnál nulla írást, a változott elődnél és a visszavont ajánlatnál elutasítást igazolt.
+
 ## 2026-12-27 — A Vision Express kupon folytonossága
 
 A v2 partnerjegyzék önálló módosítása mellett a v1 hálózati gyorsítótár eredeti ellenőrzési ideje és kétórás lejárata megmarad. A teljes policy a frissítés írási védelmében továbbra is szerepel. A hálózati jog visszavonása azonnal elrejti az érintett kupont. A v2 jogosultság megszűnése lezárja az új olvasót.

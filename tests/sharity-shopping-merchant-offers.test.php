@@ -477,4 +477,75 @@ foreach ([
 }
 $bad = $replacement + ['catalog'=>[]];
 $rejectRenew(static fn()=>$renew($priorOption,$bad,$renewProof($priorOption,$bad)),'catalog_fields');
+// Two independent sources, neither of which can change during an automatic renewal.
+$secondSource = array_replace($plainSource, [
+    'merchantKey' => 'second-shop', 'merchantName' => 'Second shop',
+    'merchantHost' => 'second.example', 'sourceUrl' => 'https://second.example/deals',
+]);
+$secondOffer = array_replace($replacement['offers'][0], [
+    'id' => 'second-offer', 'merchantKey' => $secondSource['merchantKey'],
+    'merchantName' => $secondSource['merchantName'], 'sourceUrl' => $secondSource['sourceUrl'],
+]);
+$two = array_replace($replacement, [
+    'approvedSources' => [$plainSource, $secondSource],
+    'offers' => [$replacement['offers'][0], $secondOffer],
+]);
+$oldTwo = array_replace($two, ['checkedAt' => $plain['checkedAt'], 'validUntil' => $plain['validUntil']]);
+$twoApproval = array_replace($approval, [
+    'expectedSources' => $firstPartial['expectedSources'], 'legacySha256' => hash('sha256', serialize($oldTwo)),
+]);
+$twoPrior = sharity_merchant_catalog_receive($oldTwo, $firstPartial, $now, $twoApproval) + ['editorialOffer' => $editorial];
+$twoPermit = $renewProof($twoPrior, $two);
+$registry = [
+    'authorityVersion' => $twoPermit['authorityVersion'], 'authorityExpiresAt' => $two['authorityExpiresAt'],
+    'approvedSources' => $two['approvedSources'],
+];
+$checkTwo = static fn(array $prior, array $list, array $permission, array $sourceList) =>
+    sharity_merchant_renewal_check($row($prior), $list, $permission, $sourceList, $renewAt);
+check_offer($checkTwo($twoPrior, $two, $twoPermit, $registry), 'independent renewal accepted');
+[$twoPlan, $twoBytes] = $renew($twoPrior, $two, $twoPermit);
+$twoAfter = unserialize($twoBytes, ['allowed_classes' => false]);
+check_offer(!$checkTwo($twoAfter, $two, $twoPermit, $registry), 'duplicate is a no-op');
+check_offer($twoAfter['editorialOffer'] === $editorial && sharity_merchant_catalog_matches($twoAfter)
+    && array_diff_key($twoAfter['catalog'], ['legacyDigest' => true]) === array_diff_key($twoPrior['catalog'], ['legacyDigest' => true]),
+    'retained catalog and editorial are preserved');
+
+$invalidLists = [
+    'incomplete' => ['complete' => false],
+    'removed offer' => ['offers' => [$two['offers'][0]]],
+    'repeated offer' => ['offers' => [$two['offers'][0], $two['offers'][0]]],
+    'extra offer' => ['offers' => [...$two['offers'], $plainOffer]],
+    'missing source' => ['approvedSources' => [$plainSource]],
+    'different source on same host' => ['approvedSources' => [$plainSource, array_replace($secondSource, ['sourceUrl' => 'https://second.example/other'])]],
+    'changed terms' => ['offers' => [$two['offers'][0], array_replace($secondOffer, ['kind' => 'coupon'])]],
+    'future' => ['checkedAt' => '2030-01-04T00:01:01Z'],
+    'expired at boundary' => ['validUntil' => '2030-01-04T00:01:00Z'],
+    'past authority' => ['validUntil' => '2030-01-06T00:00:00Z'],
+];
+foreach ($invalidLists as $label => $delta) {
+    $changed = array_replace($two, $delta);
+    try {
+        $checkTwo($twoPrior, $changed, $renewProof($twoPrior, $changed), $registry);
+        throw new LogicException('unexpected automatic approval: ' . $label);
+    } catch (RuntimeException $error) {
+        check_offer(in_array($error->getMessage(), ['renewal_scope_mismatch', 'renewal_authority_invalid'], true), $label);
+    }
+}
+$rejectRenew(static fn() => $checkTwo($twoPrior, $two, $twoPermit, array_replace($registry, ['authorityVersion' => str_repeat('c', 64)])),
+    'renewal_authority_invalid');
+$rejectRenew(static fn() => $checkTwo($twoPrior, $two, $twoPermit, array_replace($registry, ['approvedSources' => [$plainSource]])),
+    'renewal_scope_mismatch');
+$rejectRenew(static fn() => $checkTwo($twoPrior, $two, array_replace($twoPermit, ['beforeSha256' => str_repeat('0', 64)]), $registry),
+    'renewal_predecessor_changed');
+$rejectRenew(static fn() => $checkTwo($twoPrior, $two, array_replace($twoPermit, ['sha256' => str_repeat('0', 64)]), $registry),
+    'renewal_authority_invalid');
+$rejectRenew(static fn() => $checkTwo($twoPrior, $two, array_replace($twoPermit, ['approvedUntil' => $two['checkedAt']]), $registry),
+    'renewal_authority_invalid');
+foreach ([$oldTwo['checkedAt'], '2030-01-03T10:00:00Z'] as $timestamp) {
+    $stale = array_replace($two, ['checkedAt' => $timestamp]);
+    $rejectRenew(static fn() => $checkTwo($twoPrior, $stale, $renewProof($twoPrior, $stale), $registry),
+        'renewal_snapshot_invalid');
+}
+$twoRevoked = sharity_merchant_catalog_receive($twoPrior, $revoke, $now, null);
+$rejectRenew(static fn() => $renew($twoRevoked, $two, $renewProof($twoRevoked, $two)), 'renewal_revoked_merchant');
 echo $GLOBALS['checks'] . " merchant-offers checks including v2 passed\n";

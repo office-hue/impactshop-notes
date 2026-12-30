@@ -481,6 +481,126 @@ function sharity_merchant_offers_option_operation(
     return ['status' => 'applied'] + $receipt;
 }
 
+/**
+ * Only the trusted WP operator supplies the independently verified registry,
+ * approval digest, target and private work directory. Sales supplies only the
+ * canonical snapshot. No REST, schedule, approval issuance or other write mode.
+ */
+function sharity_merchant_renewal_check(
+    array $row, array $snapshot, array $approval, array $registry, int $now
+): bool {
+    sharity_merchant_catalog_keys($approval, ['mode', 'approvedUntil', 'authorityVersion', 'beforeSha256', 'sha256']);
+    sharity_merchant_catalog_keys($snapshot, SHARITY_MERCHANT_OFFERS_AFFILIATE_KEYS);
+    $until = sharity_shopping_merchant_offers_date($approval['approvedUntil']);
+    $checked = sharity_shopping_merchant_offers_date($snapshot['checkedAt']);
+    $expires = sharity_shopping_merchant_offers_date($snapshot['validUntil']);
+    $authorityEnd = sharity_shopping_merchant_offers_date($registry['authorityExpiresAt'] ?? null);
+    if ($approval['mode'] !== 'renew-v1' || $until === null || $until <= $now
+        || $checked === null || $checked > $now || $expires === null || $expires <= $now
+        || $authorityEnd === null || $expires > $authorityEnd || $until > $expires
+        || $snapshot['authorityExpiresAt'] !== $registry['authorityExpiresAt']
+        || $approval['authorityVersion'] !== ($registry['authorityVersion'] ?? null)
+        || !is_string($approval['authorityVersion']) || !preg_match('/\A[a-f0-9]{64}\z/', $approval['authorityVersion'])
+        || $approval['sha256'] !== hash('sha256', sharity_merchant_catalog_json($snapshot))
+        || !is_string($approval['beforeSha256']) || !preg_match('/\A[a-f0-9]{64}\z/', $approval['beforeSha256'])) {
+        throw new RuntimeException('renewal_authority_invalid');
+    }
+    $before = @unserialize($row['option_value'], ['allowed_classes' => false]);
+    if (!is_array($before) || serialize($before) !== $row['option_value']
+        || !sharity_merchant_catalog_matches($before)
+        || ($before['catalog']['legacyRetained'] ?? null) !== true || ($before['catalog']['coverage'] ?? null) !== 'partial') {
+        throw new RuntimeException('renewal_predecessor_invalid');
+    }
+    $legacy = array_intersect_key($before, array_flip(SHARITY_MERCHANT_OFFERS_AFFILIATE_KEYS));
+    $times = ['checkedAt' => true, 'validUntil' => true];
+    if (sharity_merchant_catalog_json(array_diff_key($legacy, $times)) !== sharity_merchant_catalog_json(array_diff_key($snapshot, $times))
+        || sharity_merchant_catalog_json($snapshot['approvedSources']) !== sharity_merchant_catalog_json($registry['approvedSources'] ?? [])
+        || count($snapshot['approvedSources']) !== 2 || count($snapshot['offers']) !== 2
+        || count(array_unique(array_column($snapshot['offers'], 'merchantKey'))) !== 2
+        || array_column($snapshot['offers'], 'kind') !== ['sale', 'sale']) {
+        throw new RuntimeException('renewal_scope_mismatch');
+    }
+    $projected = sharity_shopping_merchant_offers_project($snapshot, $now);
+    if ($projected['status'] !== 'available' || count($projected['offers']) !== 2
+        || $projected['validUntil'] !== $snapshot['validUntil']) {
+        throw new RuntimeException('renewal_snapshot_invalid');
+    }
+    if (sharity_merchant_catalog_json($legacy) === sharity_merchant_catalog_json($snapshot)) {
+        if (sharity_shopping_merchant_offers_public_projection($before, $now)['offers'] !== $projected['offers']) {
+            throw new RuntimeException('renewal_replay_invalid');
+        }
+        return false;
+    }
+    if ($snapshot['checkedAt'] <= $before['checkedAt']) {
+        throw new RuntimeException('renewal_snapshot_invalid');
+    }
+    if ($approval['beforeSha256'] !== hash('sha256', $row['option_value'])) {
+        throw new RuntimeException('renewal_predecessor_changed');
+    }
+    return true;
+}
+
+/** One call per approved handoff, under the existing exclusive operator lock. */
+function sharity_merchant_run_renewal(
+    mysqli $db, string $target, string $inputPath, string $approvalPath, string $approvalSha256,
+    array $registry, string $backupDirectory, int $now
+): array {
+    if (dirname($inputPath) === dirname($approvalPath) || dirname($inputPath) === $backupDirectory
+        || dirname($approvalPath) === $backupDirectory
+        || realpath($backupDirectory) !== $backupDirectory || !is_dir($backupDirectory)
+        || fileowner($backupDirectory) !== posix_geteuid() || (fileperms($backupDirectory) & 0777) !== 0700) {
+        throw new RuntimeException('renewal_private_paths');
+    }
+    $snapshot = sharity_merchant_approval_file($inputPath);
+    $approval = sharity_merchant_approval_file($approvalPath);
+    if (!hash_equals($approvalSha256, hash('sha256', sharity_merchant_catalog_json($approval)))) {
+        throw new RuntimeException('renewal_approval_pin');
+    }
+    $row = sharity_merchant_offers_option_read($db, 'wp_options');
+    if (!sharity_merchant_renewal_check($row, $snapshot, $approval, $registry, $now)) {
+        return ['status' => 'unchanged', 'sha256' => $approval['sha256'], 'afterSha256' => hash('sha256', $row['option_value'])];
+    }
+    [$plan, $after] = sharity_merchant_offers_option_plan($row, $target, 'wp_options', 'renew-v1', $snapshot, $now, null, $approval);
+    $backup = $backupDirectory . '/' . $plan['planSha256'] . '.prior';
+    $receipt = sharity_merchant_offers_option_operation(
+        $db, $target, 'wp_options', 'renew-v1', $snapshot, $now, $plan['planSha256'], $backup, $approval
+    );
+    $current = sharity_merchant_offers_option_read($db, 'wp_options');
+    if ($receipt['status'] !== 'applied' || $current['option_value'] !== $after || $current['option_id'] !== $row['option_id']) {
+        throw new RuntimeException('option_write_uncertain_readback_required');
+    }
+    return $receipt;
+}
+
+/** Operator-only recovery. Reject a newer publication, withdrawal or changed backup. */
+function sharity_merchant_restore_renewal(mysqli $db, string $backupDirectory, array $receipt): void
+{
+    $plan = $receipt['planSha256'] ?? null;
+    if (($receipt['status'] ?? null) !== 'applied' || !is_string($plan) || !preg_match('/\A[a-f0-9]{64}\z/', $plan)
+        || realpath($backupDirectory) !== $backupDirectory || !is_dir($backupDirectory)
+        || fileowner($backupDirectory) !== posix_geteuid() || (fileperms($backupDirectory) & 0777) !== 0700) {
+        throw new RuntimeException('renewal_restore_scope');
+    }
+    $file = $backupDirectory . '/' . $plan . '.prior';
+    if (!is_file($file) || is_link($file) || fileowner($file) !== posix_geteuid()
+        || (fileperms($file) & 0777) !== 0600 || stat($file)['nlink'] !== 1) {
+        throw new RuntimeException('renewal_restore_backup');
+    }
+    $prior = file_get_contents($file, false, null, 0, 262145);
+    $current = sharity_merchant_offers_option_read($db, 'wp_options');
+    if (!is_string($prior) || strlen($prior) > 262144 || hash('sha256', $prior) !== ($receipt['beforeSha256'] ?? null)
+        || (int) $current['option_id'] !== ($receipt['optionId'] ?? null)
+        || hash('sha256', $current['option_value']) !== ($receipt['afterSha256'] ?? null)) {
+        throw new RuntimeException('renewal_restore_drift');
+    }
+    $db->execute_query("UPDATE wp_options SET option_value = ? WHERE option_id = ?
+        AND BINARY option_name = BINARY ? AND BINARY autoload = 'off' AND BINARY option_value = BINARY ?",
+        [$prior, $current['option_id'], SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION, $current['option_value']]);
+    if ($db->affected_rows !== 1 || sharity_merchant_offers_option_read($db, 'wp_options')['option_value'] !== $prior) {
+        throw new RuntimeException('renewal_restore_unverified');
+    }
+}
+
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     try {
         $mode = $argv[1] ?? '';
