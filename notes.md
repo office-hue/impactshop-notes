@@ -1,3 +1,7 @@
+## 2027-01-01 — Impact Shop #383, a v2 bolti ajánlatok ellenőrzése
+
+A bolti és a hálózati forrás ugyanazt a program- és csatornaellenőrzést használja. A hibás partner kimarad, az igazolt másik ajánlat önállóan elérhető marad. A közös szabályzat hibája az egész kérést lezárja.
+
 ## 2026-12-27 — A Vision Express kupon folytonossága
 
 A v2 partnerjegyzék önálló módosítása mellett a v1 hálózati gyorsítótár eredeti ellenőrzési ideje és kétórás lejárata megmarad. A teljes policy a frissítés írási védelmében továbbra is szerepel. A hálózati jog visszavonása azonnal elrejti az érintett kupont. A v2 jogosultság megszűnése lezárja az új olvasót.

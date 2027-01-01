@@ -743,6 +743,28 @@ function impactshop_coupon_rest($request) {
     $response->header('Cache-Control', 'no-store');
     return $response;
 }
+// The request triple is validated first. Object member order does not affect identity.
+function impactshop_coupon_v2_same_binding($candidate, array $binding): bool {
+    return is_array($candidate) && count($candidate) === 3
+        && ($candidate['partnerKey'] ?? null) === $binding['partnerKey']
+        && ($candidate['providerKey'] ?? null) === $binding['providerKey']
+        && ($candidate['programRef'] ?? null) === $binding['programRef'];
+}
+
+// Extra restrictions for the two verified Dognet programs. These pins grant no rights.
+// Independent merchant-only bindings elsewhere still use the catalog's own authority.
+function impactshop_coupon_v2_scope_allowed(array $binding, ?array $row, int $now): bool {
+    if ($row !== null && !impactshop_coupon_binding_allowed($row, $now)) { return false; }
+    $expected = match ($binding['partnerKey']) {
+        '4home' => ['dognet', 'dognet:4home', '4319', '26081'],
+        'alza' => ['dognet', 'dognet:alza', '3629', '26081'],
+        default => null,
+    };
+    return $expected === null || ($row !== null && $expected === [
+        $binding['providerKey'], $binding['programRef'], $row['providerProgramId'], $row['siteOrChannelId'],
+    ]);
+}
+
 // The operator's independently verified registry is supplied by the existing policy.
 function impactshop_coupon_v2_page(array $input, array $authority, array $config, array $policy, $snapshot, int $now) {
     $fail = static fn($status, $reason) => new WP_Error('coupon_'.$reason, 'Coupon catalog unavailable.', ['status'=>$status]);
@@ -775,7 +797,7 @@ function impactshop_coupon_v2_page(array $input, array $authority, array $config
             return $fail(400, 'invalid_request');
         }
         $key = $binding['partnerKey'];
-        if (isset($requested[$key]) || !isset($authority['bindings'][$key]) || $authority['bindings'][$key] != $binding) {
+        if (isset($requested[$key]) || !impactshop_coupon_v2_same_binding($authority['bindings'][$key] ?? null, $binding)) {
             return $fail(403, 'binding_denied');
         }
         $requested[$key] = $binding;
@@ -787,8 +809,18 @@ function impactshop_coupon_v2_page(array $input, array $authority, array $config
     $deadline = min($deadline, $now + 60);
     $coverage = 'complete';
     $rows = [];
+    $eligible = [];
+    $byBinding = [];
+    foreach ($policy['bindings'] as $row) { $byBinding[impactshop_coupon_binding_key($row)] = $row; }
     foreach ($requested as $key => $binding) {
         if ($input['merchantKey'] !== null && $input['merchantKey'] !== $key) { continue; }
+        $row = $byBinding[impactshop_coupon_binding_key($binding)] ?? null;
+        if (!impactshop_coupon_v2_scope_allowed($binding, $row, $now)) {
+            $coverage = 'partial';
+            continue;
+        }
+        $eligible[$key] = true;
+        if ($row !== null) { $deadline = min($deadline, impactshop_coupon_stamp($row['expiresAt'])); }
         $result = impactshop_coupon_project($binding, $config, $policy, $now, true);
         if (($result['coverage'] ?? null) !== 'complete') { $coverage = 'partial'; }
         if (isset($result['validUntil'])) { $deadline = min($deadline, impactshop_coupon_stamp($result['validUntil'])); }
@@ -820,7 +852,8 @@ function impactshop_coupon_v2_page(array $input, array $authority, array $config
                 $key = $offer['merchantKey'];
                 if ($input['merchantKey'] !== null && $input['merchantKey'] !== $key) { continue; }
                 $binding = $authority['merchantBindings'][$offer['bindingRef']] ?? null;
-                if (!isset($requested[$key]) || !is_array($binding) || ($binding['binding'] ?? null) != $requested[$key]
+                if (!isset($eligible[$key]) || !is_array($binding)
+                    || !impactshop_coupon_v2_same_binding($binding['binding'] ?? null, $requested[$key])
                     || ($binding['merchantName'] ?? null) !== $offer['merchantName']
                     || !sharity_shopping_merchant_offers_source_valid($offer['sourceUrl'], $binding['host'] ?? null)
                     || ($offer['kind'] === 'coupon' && !isset($offer['code']))
