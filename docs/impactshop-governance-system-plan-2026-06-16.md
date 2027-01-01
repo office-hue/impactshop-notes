@@ -1088,3 +1088,8 @@ Egy új, alapból nem hívott `wp-content/mu-plugins/impactshop-tradetracker.php
 <!-- A 2026-12-09-i Profil írászár egyetlen új protected fájl; a guard és jogosultsági szerződés változatlan. Lásd protected-change-records/2026-12-09-profile-nickname-write-fence.md. -->
 <!-- #329 staging retry: a guard-jegyzék két config-lenyomata és külső checksuma szinkronizálva; nincs új szabály vagy kiadási út. -->
 <!-- #329 follow-up: cookie nélküli, challenge-szűk betöltési jelzés a meglévő fence MU-fájlban; közös guard és release-út változatlan. -->
+
+
+### 2027-01-01 — Impact Shop #383
+
+A v2 olvasó forrásváltozásával a védett leltárban egyetlen PHP-kivonat és a hozzá tartozó jegyzék ellenőrzőösszege változik. A védelmi szabályok, a v1 és a kiadás rendje változatlan. Az ellenőrzést és a visszaállítást a [változási feljegyzés](protected-change-records/2027-01-01-shopping-coupon-v2-scope.md) rögzíti.

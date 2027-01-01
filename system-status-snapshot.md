@@ -1,3 +1,7 @@
+## 2027-01-01 — Impact Shop #383, a v2 bolti ajánlatok ellenőrzése
+
+A helyi javaslat a v2 jogosultsági ellenőrzését szigorítja. A v1 két akciója, a v2 kapcsoló és a tárolt adatok változatlanok. A három opció üzemi igazolása és a kiadás külön feladat.
+
 ## 2026-12-27 — Impact Shop #383, a v2 olvasó állapota
 
 A #381 és #382 négy WordPress-fájlja mindkét környezetben betöltődött. A külön v2 indító mindkét helyen hiányzik, a POST út zárt. Az éles felület 22:31-kor négy kereskedői akciót és egy Vision Express kupont mutatott. A #383 helyi próbája sikeres. A csomag fogadása, az engedélyek, a Web javítása és a nyitás külön lépés.

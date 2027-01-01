@@ -787,4 +787,106 @@ if ($gateMode === '--open') {
     eq($post(new CouponRequest($input))->get_error_data()['status'], 403, '43 of 44 denied');
 }
 eq(count($GLOBALS['coupon_http']), $httpCount, 'registration and reads do not refresh providers');
+// A denied partner must not re-enter through the second source of the same v2 page.
+if ($gateMode === '--open') {
+    $ids = ['4home' => '4319', 'alza' => '3629'];
+    $policy = policy();
+    $model = $policy['bindings'][0];
+    $policy['bindings'] = $registry['bindings'] = $registry['merchantBindings'] = [];
+    $legacy['offers'] = $legacy['approvedSources'] = $catalog['offers'] = [];
+    $catalog['coverage'] = 'complete';
+    $cache = get_option('impactshop_coupon_snapshot_v1_dognet');
+    $cache['records'] = [];
+    foreach ($ids as $key => $id) {
+        $triple = $registry['bindings'][$key] = binding($key);
+        $policy['bindings'][] = array_replace($model, $triple, ['providerProgramId' => $id]);
+        $name = 'Fixture ' . $key;
+        $host = $key . '.example';
+        $registry['merchantBindings'][$key] = ['binding'=>$triple, 'merchantName'=>$name, 'host'=>$host, 'publicCode'=>false];
+        $source = ['merchantKey'=>$key, 'merchantName'=>$name, 'sourceUrl'=>'https://' . $host . '/offer'];
+        $legacy['approvedSources'][] = $source + ['merchantHost'=>$host];
+        $sale = ['id'=>'sale-' . $key, 'merchantKey'=>$key, 'merchantName'=>$name, 'kind'=>'sale',
+            'benefitText'=>'Merchant', 'conditionsText'=>'Fixture', 'startsAt'=>impactshop_coupon_iso($now - 100),
+            'endsAt'=>impactshop_coupon_iso($now + 90), 'sourceUrl'=>$source['sourceUrl']];
+        $legacy['offers'][] = $sale;
+        $catalog['offers'][] = $sale + ['bindingRef'=>$key, 'sourceKeys'=>['demo']];
+        $cache['records'][impactshop_coupon_binding_key($triple)] = [[
+            'id'=>'coupon_' . substr(hash('sha256', $key), 0, 32), 'kind'=>'sale', 'code'=>null,
+            'benefitText'=>'Network', 'conditionsText'=>'Fixture', 'applicability'=>'conditions_apply',
+            'expiryKind'=>'ongoing', 'networkLabel'=>'Dognet', 'startsAt'=>null, 'endsAt'=>null,
+        ]];
+    }
+    $policy['catalogAuthority'] = $registry;
+    unset($catalog['legacyDigest']);
+    $catalog['legacyDigest'] = hash('sha256', serialize([$legacy, $catalog]));
+    $snapshot = $legacy + ['catalog'=>$catalog];
+    update_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION, $snapshot, false);
+    $input['bindings'] = array_reverse(array_values($registry['bindings']));
+    $run = static function (array $candidate, array $request, bool $oldCache = false) use ($post, $policy, $cache) {
+        $cache['policyHash'] = impactshop_coupon_network_policy_hash($oldCache ? $policy : $candidate);
+        update_option('impactshop_coupon_policy_v1', $candidate, false);
+        update_option('impactshop_coupon_snapshot_v1_dognet', $cache, false);
+        return $post(new CouponRequest($request));
+    };
+    foreach (['offers', 'shops'] as $view) {
+        $input['view'] = $view;
+        $healthy = $run($policy, $input)->data;
+        eq([$healthy['coverage'], $healthy['total']], ['complete', $view === 'shops' ? 2 : 4], 'both sources eligible');
+        foreach (array_keys($ids) as $i => $key) {
+            $other = array_keys($ids)[1 - $i];
+            foreach ([
+                ['providerProgramId', $ids[$other]], ['providerProgramId', '0' . $ids[$key]],
+                ['siteOrChannelId', '026081'], ['publicationAllowed', false], ['qualification', []],
+                ['expiresAt', impactshop_coupon_iso($now)], ['attributionCompatibility', 'unknown'], [null, null],
+            ] as [$field, $bad]) {
+                $changed = $policy;
+                if ($field === null) { array_splice($changed['bindings'], $i, 1); }
+                else { $changed['bindings'][$i][$field] = $bad; }
+                foreach ([false, true] as $stale) {
+                    $result = $run($changed, $input, $stale);
+                    eq([$result->status, $result->data['coverage'], array_key_exists('total', $result->data)],
+                        [200, 'partial', false], 'no complete count on a denied binding');
+                    $items = $result->data['items'];
+                    if ($view === 'shops') {
+                        eq(array_column($items, 'partnerKey'), [$other], 'only eligible shop');
+                        $items = $items[0]['offers'];
+                    }
+                    eq(array_column($items, 'partnerKey'), $stale ? [$other] : [$other, $other], 'only eligible offers');
+                    eq(array_column($items, 'benefitText'), $stale ? ['Merchant'] : ['Merchant', 'Network'], 'source isolation');
+                }
+                $filtered = $run($changed, array_replace($input, ['merchantKey'=>$key]));
+                eq($filtered->data['items'], [], 'filter cannot restore denied shop');
+            }
+            foreach (['providerProgramId', 'siteOrChannelId'] as $field) {
+                $bad = $policy;
+                $bad['bindings'][$i][$field] = (int) $bad['bindings'][$i][$field];
+                eq($run($bad, $input)->get_error_data()['status'], 503, 'malformed shared policy rejects entire request');
+            }
+            foreach (['partnerKey', 'programRef', 'providerKey'] as $field) {
+                $bad = $policy;
+                $bad['catalogAuthority']['bindings'][$key][$field] = true;
+                eq($run($bad, $input)->get_error_data()['status'], 403, 'typed common triple required');
+                $bad = $policy;
+                $bad['catalogAuthority']['merchantBindings'][$key]['binding'][$field] = true;
+                $items = $run($bad, $input)->data['items'];
+                if ($view === 'shops') { $items = array_merge(...array_column($items, 'offers')); }
+                $merchant = array_filter($items, static fn($offer) => $offer['benefitText'] === 'Merchant');
+                eq(array_column($merchant, 'partnerKey'), [$other], 'bad merchant binding isolated');
+            }
+        }
+        $broken = $snapshot;
+        $broken['catalog']['legacyDigest'] = str_repeat('0', 64);
+        update_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION, $broken, false);
+        $result = $run($policy, $input)->data;
+        eq($result['coverage'], 'partial', 'broken common digest');
+        $items = $view === 'shops' ? array_merge(...array_column($result['items'], 'offers')) : $result['items'];
+        eq(array_column($items, 'benefitText'), ['Network', 'Network'], 'only independent cache survives');
+        eq(sharity_shopping_merchant_offers_public_projection($broken, $now)['status'], 'unavailable', 'v1 digest guard');
+        update_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION, $snapshot, false);
+        eq($run($policy, $input)->data, $healthy, 'restore original eligible page');
+        eq(sharity_shopping_merchant_offers_public_projection(get_option(SHARITY_SHOPPING_MERCHANT_OFFERS_OPTION), $now)['offers'],
+            $legacy['offers'], 'preserve both v1 offers');
+    }
+    eq(count($GLOBALS['coupon_http']), $httpCount, 'v2 scope checks perform no provider calls');
+}
 echo "PASS $assertions assertions (offline; no DB/network)\n";
